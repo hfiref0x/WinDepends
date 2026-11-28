@@ -3,7 +3,7 @@
 *
 *  Created on: Jul 11, 2024
 *
-*  Modified on: Oct 27, 2025
+*  Modified on: Nov 27, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -66,17 +66,22 @@ BOOL relocimage(
     _In_ LPVOID MappedView,
     _In_ LPVOID RebaseFrom,
     _In_ PIMAGE_BASE_RELOCATION RelData,
-    _In_ ULONG RelDataSize)
+    _In_ ULONG RelDataSize,
+    _In_ ULONG ImageSize)
 {
     ULONG       p = 0, block_size;
     LPWORD      entry;
     LONG64      delta = (ULONG_PTR)MappedView - (ULONG_PTR)RebaseFrom;
     LONG64      rel, * ptr;
+    ULONG_PTR   target;
 
     PIMAGE_BASE_RELOCATION next_block, RelData0 = RelData;
 
-    if (RelDataSize < sizeof(IMAGE_BASE_RELOCATION))
+    if ((RelDataSize < sizeof(IMAGE_BASE_RELOCATION)) ||
+        !valid_image_range((ULONG_PTR)RelData, RelDataSize, (ULONG_PTR)MappedView, ImageSize))
+    {
         return FALSE;
+    }
 
     /* validate */
     while (p < RelDataSize)
@@ -122,13 +127,19 @@ BOOL relocimage(
             switch (*entry >> 12)
             {
             case IMAGE_REL_BASED_HIGHLOW:
-                ptr = (LONG64*)((LPBYTE)MappedView + RelData->VirtualAddress + (*entry & 0x0fff));
+                target = (ULONG_PTR)MappedView + RelData->VirtualAddress + (*entry & 0x0fff);
+                if (!valid_image_range(target, sizeof(ULONG), (ULONG_PTR)MappedView, ImageSize))
+                    return FALSE;
+                ptr = (LONG64*)target;
                 rel = *(PULONG)ptr; // need zero extend value here (movzx)
                 rel += delta;
                 *(PLONG)ptr = (LONG)rel;
                 break;
             case IMAGE_REL_BASED_DIR64:
-                ptr = (LONG64*)((LPBYTE)MappedView + RelData->VirtualAddress + (*entry & 0x0fff));
+                target = (ULONG_PTR)MappedView + RelData->VirtualAddress + (*entry & 0x0fff);
+                if (!valid_image_range(target, sizeof(LONG64), (ULONG_PTR)MappedView, ImageSize))
+                    return FALSE;
+                ptr = (LONG64*)target;
                 rel = *ptr;
                 rel += delta;
                 *ptr = rel;
@@ -1873,16 +1884,27 @@ LPBYTE pe32open(
 
             if (context->image_64bit) {
                 get_pe_dirbase_size(opt_file_hdr.opt_file_hdr64, IMAGE_DIRECTORY_ENTRY_BASERELOC, dir_base, dir_size);
-                if (dir_base) {
-                    relocs_processed = relocimage(module, (LPVOID)(DWORD_PTR)opt_file_hdr.opt_file_hdr64->ImageBase,
-                        (PIMAGE_BASE_RELOCATION)(module + dir_base), dir_size);
+                if (dir_base && valid_image_range((ULONG_PTR)module + dir_base, dir_size,
+                    (ULONG_PTR)module, vsize)) 
+                {
+                        relocs_processed = relocimage(module, 
+                            (LPVOID)(DWORD_PTR)opt_file_hdr.opt_file_hdr64->ImageBase,
+                            (PIMAGE_BASE_RELOCATION)(module + dir_base), 
+                            dir_size, 
+                            vsize);
                 }
             }
             else {
                 get_pe_dirbase_size(opt_file_hdr.opt_file_hdr32, IMAGE_DIRECTORY_ENTRY_BASERELOC, dir_base, dir_size);
-                if (dir_base) {
-                    relocs_processed = relocimage(module, (LPVOID)(ULONG_PTR)opt_file_hdr.opt_file_hdr32->ImageBase,
-                        (PIMAGE_BASE_RELOCATION)(module + dir_base), dir_size);
+                
+                if (dir_base && valid_image_range((ULONG_PTR)module + dir_base, dir_size,
+                    (ULONG_PTR)module, vsize)) 
+                {
+                    relocs_processed = relocimage(module, 
+                        (LPVOID)(ULONG_PTR)opt_file_hdr.opt_file_hdr32->ImageBase,
+                        (PIMAGE_BASE_RELOCATION)(module + dir_base), 
+                        dir_size, 
+                        vsize);
                 }
             }
 

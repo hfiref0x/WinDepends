@@ -6,7 +6,7 @@
 *
 *  VERSION:     1.00
 *
-*  DATE:        07 Nov 2026
+*  DATE:        01 Dec 2026
 *  
 *  Codename:    VasilEk
 *
@@ -194,7 +194,7 @@ public partial class MainForm : Form
         // Add welcome message to the log.
         //
         AppLogger.LogExt($"{CConsts.ProgramName} started, " +
-            $"version {CConsts.VersionMajor}.{CConsts.VersionMinor}.{CConsts.VersionRevision}.{CConsts.VersionBuild} RC2",
+            $"version {CConsts.VersionMajor}.{CConsts.VersionMinor}.{CConsts.VersionRevision}.{CConsts.VersionBuild}",
             LogMessageType.ContentDefined, Color.Black, true);
 
         _configuration = CConfigManager.LoadConfiguration();

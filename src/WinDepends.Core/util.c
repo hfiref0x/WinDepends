@@ -581,23 +581,32 @@ PVOID load_apiset_namespace(
 
         ntHeaders = gsup.RtlImageNtHeader(baseAddress);
 
-        sectionTableEntry = IMAGE_FIRST_SECTION(ntHeaders);
+        __try {
 
-        i = ntHeaders->FileHeader.NumberOfSections;
-        while (i > 0) {
-            if (_strnicmp((CHAR*)&sectionTableEntry->Name, API_SET_SECTION_NAME,
-                sizeof(API_SET_SECTION_NAME)) == 0)
-            {
-                dataSize = sectionTableEntry->SizeOfRawData;
+            sectionTableEntry = IMAGE_FIRST_SECTION(ntHeaders);
 
-                dataPtr = (PBYTE)RtlOffsetToPointer(
-                    baseAddress,
-                    sectionTableEntry->PointerToRawData);
+            i = ntHeaders->FileHeader.NumberOfSections;
+            while (i > 0) {
+                if (_strnicmp((CHAR*)&sectionTableEntry->Name, API_SET_SECTION_NAME,
+                    sizeof(API_SET_SECTION_NAME)) == 0)
+                {
+                    dataSize = sectionTableEntry->SizeOfRawData;
 
-                break;
+                    dataPtr = (PBYTE)RtlOffsetToPointer(
+                        baseAddress,
+                        sectionTableEntry->PointerToRawData);
+
+                    break;
+                }
+                i -= 1;
+                sectionTableEntry += 1;
             }
-            i -= 1;
-            sectionTableEntry += 1;
+
+        }
+        __except (ex_filter(GetExceptionCode(), GetExceptionInformation()))
+        {
+            // Malformed file
+            dataPtr = NULL;
         }
 
         // If we didn't find the section, free the module

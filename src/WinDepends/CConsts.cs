@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CCONSTS.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        01 Dec 2026
+*  DATE:        23 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
@@ -31,7 +31,7 @@ public static class CConsts
     public const uint DefaultAppStartAddress = 0x1000000;
     public const uint VersionMajor = 1;
     public const uint VersionMinor = 0;
-    public const uint VersionRevision = 0;
+    public const uint VersionRevision = 1;
     public const uint VersionBuild = 2612;
     public const int HistoryDepthMax = 32;
     public const int HistoryDepthDefault = 10;

@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2025
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CSXSMANIFEST.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        14 Aug 2025
+*  DATE:        24 Dec 2026
 *  
 *  Implementation of basic sxs manifest parser class.
 *
@@ -50,9 +50,10 @@ public class CSxsEntry
                 loadFrom = Path.Combine(directoryName, loadFrom);
             }
 
-            FilePath = loadFrom.EndsWith(Path.DirectorySeparatorChar.ToString()) ?
+            FilePath = loadFrom.EndsWith(Path.DirectorySeparatorChar.ToString()) ||
+                loadFrom.EndsWith(Path.AltDirectorySeparatorChar.ToString()) ?
                 Path.Combine(loadFrom, Name) :
-                Path.ChangeExtension(loadFrom, CConsts.DllFileExt);
+                Path.HasExtension(loadFrom) ? loadFrom : Path.ChangeExtension(loadFrom, CConsts.DllFileExt);
         }
         else
         {
@@ -63,11 +64,11 @@ public class CSxsEntry
 
 public class CSxsEntries : List<CSxsEntry>
 {
-    public static CSxsEntries FromSxsAssemblyElementFile(XElement sxsAssembly, XNamespace Namespace, string directoryName)
+    public static CSxsEntries FromSxsAssemblyElementFile(XElement sxsAssembly, string directoryName)
     {
         CSxsEntries entries = [];
 
-        foreach (XElement sxsFile in sxsAssembly.Elements(Namespace + "file"))
+        foreach (XElement sxsFile in sxsAssembly.Elements().Where(e => e.Name.LocalName == "file"))
         {
             entries.Add(new(sxsFile, directoryName));
         }
@@ -82,9 +83,21 @@ internal partial class CSxsManifest
 
     public static CSxsEntries QueryInformationFromManifestFile(string fileName, string directoryName, out bool bAutoElevate)
     {
-        using (var fs = new FileStream(fileName, FileMode.Open, FileAccess.Read))
+        bAutoElevate = false;
+
+        try
         {
-            return QueryInformationFromManifest(fs, directoryName, out bAutoElevate);
+            using (var fs = new FileStream(fileName, FileMode.Open, FileAccess.Read))
+            {
+                return QueryInformationFromManifest(fs, directoryName, out bAutoElevate);
+            }
+        }
+        catch (Exception ex) when (ex is IOException ||
+                                   ex is UnauthorizedAccessException ||
+                                   ex is System.Security.SecurityException ||
+                                   ex is NotSupportedException)
+        {
+            return [];
         }
     }
 
@@ -104,12 +117,12 @@ internal partial class CSxsManifest
             bAutoElevate = autoElevate.StartsWith('t');
         }
 
-        var Namespace = xDoc.Root.GetDefaultNamespace();
         var sxsDependencies = new CSxsEntries();
 
-        foreach (XElement SxsAssembly in xDoc.Descendants(Namespace + "assembly"))
+        foreach (XElement SxsAssembly in xDoc.Descendants()
+            .Where(e => e.Name.LocalName == "assembly"))
         {
-            var entries = CSxsEntries.FromSxsAssemblyElementFile(SxsAssembly, Namespace, directoryName);
+            var entries = CSxsEntries.FromSxsAssemblyElementFile(SxsAssembly, directoryName);
             sxsDependencies.AddRange(entries);
         }
 

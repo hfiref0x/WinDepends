@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CUTILS.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        04 Nov 2026
+*  DATE:        23 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
@@ -440,8 +440,10 @@ public static class CUtils
     private static void AddMemoryEntry(List<PropertyElement> list, string prefix,
         ulong total, ulong free)
     {
+        ulong used = free > total ? 0UL : total - free;
+
         list.Add(new($"{prefix} Total", $"{total:N0}"));
-        list.Add(new($"{prefix} Used", $"{(total - free):N0}"));
+        list.Add(new($"{prefix} Used", $"{used:N0}"));
         list.Add(new($"{prefix} Free", $"{free:N0}"));
     }
 
@@ -857,11 +859,21 @@ public static class CUtils
             ? Properties.Resources.ToolBarIcons
             : CUtils.ByteArrayToBitmap(Properties.Resources.ToolBarIconsNew);
 
-        Size originalSize = desiredImageSize;
+        try
+        {
+            Size originalSize = desiredImageSize;
 
-        return (useClassic && scalingFactor > CConsts.DpiScaleFactor150)
-            ? SplitAndScaleImageStrip(sourceStrip, originalSize, scalingFactor, transparencyColor)
-            : SplitImageStrip(sourceStrip, originalSize, transparencyColor);
+            return (useClassic && scalingFactor > CConsts.DpiScaleFactor150)
+                ? SplitAndScaleImageStrip(sourceStrip, originalSize, scalingFactor, transparencyColor)
+                : SplitImageStrip(sourceStrip, originalSize, transparencyColor);
+        }
+        finally
+        {
+            if (!useClassic)
+            {
+                sourceStrip.Dispose();
+            }
+        }
     }
 
     /// <summary>

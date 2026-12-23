@@ -3,7 +3,7 @@
 *
 *  Created on: Jul 11, 2024
 *
-*  Modified on: Nov 27, 2026
+*  Modified on: Dec 21, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -199,7 +199,7 @@ BOOL get_datadirs(
 
         opt_file_hdr.opt_file_hdr32 = (IMAGE_OPTIONAL_HEADER32*)((PBYTE)context->nt_file_hdr + sizeof(IMAGE_FILE_HEADER));
 
-        mlist_add(&msg_lh, WDEP_STATUS_OK JSON_ARRAY_BEGIN, JSON_ARRAY_BEGIN_LEN);
+        mlist_add(&msg_lh, WDEP_STATUS_OK JSON_ARRAY_BEGIN, WSTRING_LEN(WDEP_STATUS_OK JSON_ARRAY_BEGIN));
 
         switch (opt_file_hdr.opt_file_hdr32->Magic)
         {

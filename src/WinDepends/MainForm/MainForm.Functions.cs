@@ -469,11 +469,11 @@ public partial class MainForm
         {
             if (_searchOrdinal != CConsts.OrdinalNotPresent)
             {
-                foreach (var entry in itemList)
+                for (int i = 0; i < itemList.Count; i++)
                 {
-                    if (entry.Ordinal == _searchOrdinal)
+                    if (itemList[i].Ordinal == _searchOrdinal)
                     {
-                        e.Index = itemList.IndexOf(entry);
+                        e.Index = i;
                         return;
                     }
                 }
@@ -482,11 +482,11 @@ public partial class MainForm
         else
         {
             // Search by name.
-            foreach (var entry in itemList)
+            for (int i = 0; i < itemList.Count; i++)
             {
-                if (entry.RawName.Equals(_searchFunctionName, StringComparison.OrdinalIgnoreCase))
+                if (itemList[i].RawName.Equals(_searchFunctionName, StringComparison.OrdinalIgnoreCase))
                 {
-                    e.Index = itemList.IndexOf(entry);
+                    e.Index = i;
                     return;
                 }
             }
@@ -494,11 +494,11 @@ public partial class MainForm
             // If item is not found, search by ordinal if possible.
             if (_searchOrdinal != CConsts.OrdinalNotPresent)
             {
-                foreach (var entry in itemList)
+                for (int i = 0; i < itemList.Count; i++)
                 {
-                    if (entry.Ordinal == _searchOrdinal)
+                    if (itemList[i].Ordinal == _searchOrdinal)
                     {
-                        e.Index = itemList.IndexOf(entry);
+                        e.Index = i;
                         return;
                     }
                 }

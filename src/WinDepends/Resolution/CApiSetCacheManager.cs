@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2025
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CAPISETCACHEMANAGER.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        20 Dec 2025
+*  DATE:        23 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
@@ -25,7 +25,7 @@ static class CApiSetCacheManager
         public string ResolvedName;
     }
 
-    static readonly ConcurrentDictionary<string, ApiSetItem> apiSetCache = new();
+    static readonly ConcurrentDictionary<string, ApiSetItem> apiSetCache = new(StringComparer.OrdinalIgnoreCase);
 
     public static void AddApiSet(string apiSetName, string resolvedName)
     {

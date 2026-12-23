@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CDEPENDSANALYSISSERVICE.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        03 Nov 2026
+*  DATE:        27 Dec 2026
 *
 *  CDepends analysis service.
 *
@@ -576,7 +576,7 @@ internal sealed class CDependsAnalysisService
             module);
 
         openStatus = _coreClient.OpenModule(
-            ref module,
+            module,
             effectiveSettings);
 
         if (openStatus != ModuleOpenStatus.Okay)
@@ -1100,62 +1100,7 @@ internal sealed class CDependsAnalysisService
         switch (openStatus)
         {
             case ModuleOpenStatus.Okay:
-
-                HandleOpenedModule(
-                    module,
-                    settings,
-                    currentModuleIsRoot,
-                    context);
-                break;
-
-            case ModuleOpenStatus.ErrorUnspecified:
-                context.AddLogMessage(
-                    $"Module \"{module.FileName}\" analysis failed.",
-                    LogMessageType.ErrorOrWarning,
-                    null,
-                    true,
-                    true,
-                    module);
-                break;
-
-            case ModuleOpenStatus.ErrorSendCommand:
-                context.AddLogMessage(
-                    $"Send command has failed for module \"{module.FileName}\".",
-                    LogMessageType.ErrorOrWarning,
-                    null,
-                    true,
-                    true,
-                    module);
-                break;
-
-            case ModuleOpenStatus.ErrorReceivedDataInvalid:
-                context.AddLogMessage(
-                    $"Received invalid data for module \"{module.FileName}\".",
-                    LogMessageType.ErrorOrWarning,
-                    null,
-                    true,
-                    true,
-                    module);
-                break;
-
-            case ModuleOpenStatus.ErrorFileNotMapped:
-                context.AddLogMessage(
-                    $"Server failed to map input module \"{module.FileName}\".",
-                    LogMessageType.ErrorOrWarning,
-                    null,
-                    true,
-                    true,
-                    module);
-                break;
-
-            case ModuleOpenStatus.ErrorCannotReadFileHeaders:
-                context.AddLogMessage(
-                    $"Server failed to read headers of module \"{module.FileName}\".",
-                    LogMessageType.ErrorOrWarning,
-                    null,
-                    true,
-                    true,
-                    module);
+                HandleOpenedModule(module, settings, currentModuleIsRoot, context);
                 break;
 
             case ModuleOpenStatus.ErrorInvalidHeadersOrSignatures:
@@ -1164,6 +1109,32 @@ internal sealed class CDependsAnalysisService
 
             case ModuleOpenStatus.ErrorFileNotFound:
                 HandleFileNotFound(module, context);
+                break;
+
+            default:
+                string message = openStatus switch
+                {
+                    ModuleOpenStatus.ErrorUnspecified =>
+                        $"Module \"{module.FileName}\" analysis failed.",
+                    ModuleOpenStatus.ErrorSendCommand =>
+                        $"Send command has failed for module \"{module.FileName}\".",
+                    ModuleOpenStatus.ErrorReceivedDataInvalid =>
+                        $"Received invalid data for module \"{module.FileName}\".",
+                    ModuleOpenStatus.ErrorFileNotMapped =>
+                        $"Server failed to map input module \"{module.FileName}\".",
+                    ModuleOpenStatus.ErrorCannotReadFileHeaders =>
+                        $"Server failed to read headers of module \"{module.FileName}\".",
+                    _ =>
+                        $"Module \"{module.FileName}\" analysis failed."
+                };
+
+                context.AddLogMessage(
+                    message,
+                    LogMessageType.ErrorOrWarning,
+                    null,
+                    true,
+                    true,
+                    module);
                 break;
         }
     }

@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CEXPORTER.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        13 Sep 2026
+*  DATE:        23 Dec 2026
 *  
 *  Implementation of dependency export functionality. 
 *
@@ -20,6 +20,7 @@ using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
 using System.Text;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace WinDepends;
 
@@ -55,6 +56,10 @@ public static class CExporter
     /// <summary>
     /// Export dependency data to the specified format.
     /// </summary>
+    /// <remarks>
+    /// On failure the reason is written to the standard error stream so the
+    /// CLI user can distinguish e.g. an access denied from a disk full error.
+    /// </remarks>
     public static bool Export(CDepends session, string outputPath, ExportFormat format, ExportOptions options)
     {
         if (session?.RootModule == null)
@@ -75,10 +80,20 @@ public static class CExporter
             File.WriteAllText(outputPath, content, Encoding.UTF8);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            Console.Error.WriteLine($"Error: {ex.Message}");
             return false;
         }
+    }
+
+    /// <summary>
+    /// Returns the path form honoring the FullPaths export option: full path
+    /// when enabled, file name only otherwise (the --short-paths CLI switch).
+    /// </summary>
+    private static string GetDisplayPath(string fullPath, ExportOptions options)
+    {
+        return options is { FullPaths: false } ? Path.GetFileName(fullPath) : fullPath;
     }
 
     /// <summary>
@@ -128,7 +143,7 @@ public static class CExporter
             int importCount = module.ParentImports?.Count ?? 0;
 
             sb.AppendLine($"\"{EscapeCsv(Path.GetFileName(module.FileName))}\"," +
-                          $"\"{EscapeCsv(module.FileName)}\"," +
+                          $"\"{EscapeCsv(GetDisplayPath(module.FileName, options))}\"," +
                           $"\"{status}\"," +
                           $"\"{module.ModuleData?.FileSize ?? 0}\"," +
                           $"\"0x{module.ModuleData?.LinkChecksum ?? 0:X8}\"," +
@@ -161,6 +176,7 @@ public static class CExporter
         var sb = new StringBuilder();
 
         string rootFileName = Path.GetFileName(session.RootModule.FileName);
+        string rootDisplayPath = GetDisplayPath(session.RootModule.FileName, options);
         string generatedDate = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
 
         sb.AppendLine("<!DOCTYPE html>");
@@ -177,7 +193,7 @@ public static class CExporter
 
         sb.AppendLine("    <div class=\"header\">");
         sb.AppendLine($"        <h1>Dependency Analysis Report</h1>");
-        sb.AppendLine($"        <div class=\"subtitle\">{HtmlEncode(session.RootModule.FileName)}</div>");
+        sb.AppendLine($"        <div class=\"subtitle\">{HtmlEncode(rootDisplayPath)}</div>");
         sb.AppendLine($"        <div class=\"meta\">Generated: {generatedDate} | WinDepends v{CConsts.VersionMajor}.{CConsts.VersionMinor}.{CConsts.VersionRevision}</div>");
         sb.AppendLine("    </div>");
 
@@ -299,7 +315,9 @@ public static class CExporter
     {
         var sb = new StringBuilder();
 
-        sb.AppendLine($"Dependency Analysis: {session.RootModule.FileName}");
+        string rootDisplayPath = GetDisplayPath(session.RootModule.FileName, options);
+
+        sb.AppendLine($"Dependency Analysis: {rootDisplayPath}");
         sb.AppendLine($"Generated: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine(new string('=', 80));
         sb.AppendLine();
@@ -429,8 +447,15 @@ public static class CExporter
             {
                 if (!string.IsNullOrEmpty(dep.FileName))
                 {
-                    string fromId = GetDotNodeId(module.FileName);
-                    string toId = GetDotNodeId(dep.FileName);
+                    nodes.TryAdd(dep.FileName, dep);
+                    string fromKey = nodes.TryGetValue(module.FileName, out CModule storedFrom)
+                        ? storedFrom.FileName : module.FileName;
+                    string toKey = nodes.TryGetValue(dep.FileName, out CModule storedTo)
+                                            ? storedTo.FileName : dep.FileName;
+
+                    string fromId = GetDotNodeId(fromKey);
+                    string toId = GetDotNodeId(toKey);
+
                     string edgeStyle = dep.IsDelayLoad ? " [style=dashed]" : "";
                     edges.Add($"{fromId} -> {toId}{edgeStyle}");
                 }
@@ -573,7 +598,7 @@ public static class CExporter
     private static string GetDotNodeId(string fileName)
     {
         byte[] input = Encoding.UTF8.GetBytes(fileName ?? string.Empty);
-        byte[] hash = SHA256.HashData(input);       
+        byte[] hash = SHA256.HashData(input);
         return "n" + Convert.ToHexString(hash);
     }
 

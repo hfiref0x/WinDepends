@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       CCORECLIENT.MODULEQUERIES.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        23 May 2026
+*  DATE:        23 Dec 2026
 *  
 *  Module and server query routines for 
 *  Core Server communication class.
@@ -57,7 +57,7 @@ public partial class CCoreClient
     /// <returns>A <see cref="ModuleOpenStatus"/> indicating the result of the operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when module is null.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the client has been disposed.</exception>
-    public ModuleOpenStatus OpenModule(ref CModule module, CFileOpenSettings settings)
+    public ModuleOpenStatus OpenModule(CModule module, CFileOpenSettings settings)
     {
         ArgumentNullException.ThrowIfNull(module);
         ThrowIfDisposed();

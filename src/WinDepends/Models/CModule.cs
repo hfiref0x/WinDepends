@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CMODULE.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        04 Nov 2026
+*  DATE:        24 Dec 2026
 *  
 *  Implementation of base CModule and CModuleComparer classes.
 *
@@ -18,6 +18,8 @@
 *******************************************************************************/
 using System.Reflection.PortableExecutable;
 using System.Runtime.Serialization;
+using WinDepends;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace WinDepends;
 
@@ -90,7 +92,7 @@ public enum ModuleFileAttributes : uint
     /// <summary>
     /// The file will not be indexed by the content indexing service.
     /// </summary>
-    NotContextIndexed = 0x2000,
+    NotContentIndexed = 0x2000,
 
     /// <summary>
     /// The file or directory is encrypted.
@@ -1083,13 +1085,13 @@ public class CModule
 
             if (isDuplicate)
             {
-                if (exportError)
+                if (exportError || otherError)
                     return is64bit ? (int)ModuleIconType.DuplicateDotNetModuleWarning64 : (int)ModuleIconType.DuplicateDotNetModuleWarning;
 
                 return is64bit ? (int)ModuleIconType.DuplicateDotNetModule64 : (int)ModuleIconType.DuplicateDotNetModule;
             }
 
-            if (exportError)
+            if (exportError || otherError)
                 return is64bit ? (int)ModuleIconType.WarningDotNetModule64 : (int)ModuleIconType.WarningDotNetModule;
 
             return is64bit ? (int)ModuleIconType.NormalDotNetModule64 : (int)ModuleIconType.NormalDotNetModule;
@@ -1385,6 +1387,54 @@ public class CModuleComparer : IComparer<CModule>
         _ignoreCase = StringComparer.OrdinalIgnoreCase;
     }
 
+    /// <summary>
+    /// Builds a canonical string of debug directory types for Symbols column comparison.
+    /// </summary>
+    private static string BuildDebugSymbolsKey(CModuleData data)
+    {
+        if (data?.DebugDirTypes is not { Count: > 0 })
+        {
+            return string.Empty;
+        }
+
+        return string.Join(",", data.DebugDirTypes.Distinct().OrderBy(v => v));
+    }
+
+    /// <summary>
+    /// Returns the version string displayed in the given version column.
+    /// </summary>
+    private static string GetVersionStringForColumn(int fieldIndex, CModuleData data)
+    {
+        return fieldIndex switch
+        {
+            (int)ModuleColumns.FileVer => data?.FileVersion,
+            (int)ModuleColumns.ProductVer => data?.ProductVersion,
+            (int)ModuleColumns.ImageVer => data?.ImageVersion,
+            (int)ModuleColumns.LinkerVer => data?.LinkerVersion,
+            (int)ModuleColumns.OSVer => data?.OSVersion,
+            (int)ModuleColumns.SubsystemVer => data?.SubsystemVersion,
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// Compares two version strings; entries without a parseable version
+    /// (e.g. "N/A" or empty) sort to the end.
+    /// </summary>
+    private static int CompareVersionStrings(string x, string y)
+    {
+        bool xValid = Version.TryParse(x, out Version xVersion);
+        bool yValid = Version.TryParse(y, out Version yVersion);
+
+        if (xValid && yValid)
+            return xVersion.CompareTo(yVersion);
+
+        if (xValid != yValid)
+            return xValid ? -1 : 1;
+
+        return 0;
+    }
+
     public int Compare(CModule x, CModule y)
     {
         if (x == null && y == null) return 0;
@@ -1446,6 +1496,35 @@ public class CModuleComparer : IComparer<CModule>
             case (int)ModuleColumns.CPU:
                 comparisonResult = CompareModuleDataValue(xData?.Machine, yData?.Machine);
                 break;
+
+            case (int)ModuleColumns.Attributes:
+                //
+                // ModuleFileAttributes is an enum and does not implement IComparable<T>,
+                // compare the underlying value instead.
+                //
+                comparisonResult = CompareModuleDataValue(xData is null ? null : (uint?)xData.Attributes,
+                yData is null ? null : (uint?)yData.Attributes);
+                break;
+
+            case (int)ModuleColumns.Subsystem:
+                comparisonResult = CompareModuleDataValue(xData?.Subsystem, yData?.Subsystem);
+                break;
+
+            case (int)ModuleColumns.Symbols:
+                comparisonResult = _ignoreCase.Compare(BuildDebugSymbolsKey(xData), BuildDebugSymbolsKey(yData));
+                break;
+
+            case (int)ModuleColumns.FileVer:
+            case (int)ModuleColumns.ProductVer:
+            case (int)ModuleColumns.ImageVer:
+            case (int)ModuleColumns.LinkerVer:
+            case (int)ModuleColumns.OSVer:
+            case (int)ModuleColumns.SubsystemVer:
+                comparisonResult = CompareVersionStrings(
+                    GetVersionStringForColumn(_fieldIndex, xData),
+                    GetVersionStringForColumn(_fieldIndex, yData));
+                break;
+
 
             default:
                 comparisonResult = _ignoreCase.Compare(x.FileName, y.FileName);

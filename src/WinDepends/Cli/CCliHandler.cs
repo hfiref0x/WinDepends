@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CCLIHANDLER.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        04 Nov 2026
+*  DATE:        23 Dec 2026
 *  
 *  Implementation of command-line interface handler.
 *
@@ -132,7 +132,7 @@ public static class CCliHandler
             }
             else if (lowerArg == "-o" || lowerArg == "--output")
             {
-                if (i + 1 < args.Length)
+                if (i + 1 < args.Length && !args[i + 1].StartsWith('-'))
                 {
                     options.OutputFile = args[++i];
                 }
@@ -145,7 +145,7 @@ public static class CCliHandler
             }
             else if (lowerArg == "-f" || lowerArg == "--format")
             {
-                if (i + 1 < args.Length)
+                if (i + 1 < args.Length && !args[i + 1].StartsWith('-'))
                 {
                     options.Format = ParseFormat(args[++i]);
                 }
@@ -158,7 +158,8 @@ public static class CCliHandler
             }
             else if (lowerArg == "-d" || lowerArg == "--depth")
             {
-                if (i + 1 < args.Length && int.TryParse(args[++i], out int depth) &&
+                if (i + 1 < args.Length && !args[i + 1].StartsWith('-') &&
+                    int.TryParse(args[++i], out int depth) &&
                     depth >= CConsts.ModuleNodeDepthMin)
                 {
                     options.MaxDepth = depth;
@@ -529,7 +530,7 @@ Formats:
 
     private static void PrintVersion()
     {
-        Console.WriteLine($"WinDepends version {CConsts.VersionMajor}. {CConsts.VersionMinor}.{CConsts.VersionRevision}.{CConsts.VersionBuild}");
+        Console.WriteLine($"WinDepends version {CConsts.VersionMajor}.{CConsts.VersionMinor}.{CConsts.VersionRevision}.{CConsts.VersionBuild}");
         string copyright = CConsts.CopyrightString.Replace("\u00A9", "(C)").Replace("©", "(C)");
         Console.WriteLine(copyright);
     }

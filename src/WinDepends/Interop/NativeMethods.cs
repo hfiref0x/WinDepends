@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       NATIVEMETHODS.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *  
-*  DATE:        17 Jul 2026
+*  DATE:        23 Dec 2026
 *
 *  Win32 API P/Invoke.
 *
@@ -237,7 +237,7 @@ static partial class NativeMethods
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    internal static extern UInt32 SendMessage(IntPtr hWnd, UInt32 msg, UInt32 wParam, UInt32 lParam);
+    internal static extern IntPtr SendMessage(IntPtr hWnd, UInt32 msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -252,7 +252,7 @@ static partial class NativeMethods
 
     [DllImport("shell32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern void DragQueryPoint(IntPtr hDrop, ref POINT ppt);
+    internal static extern bool DragQueryPoint(IntPtr hDrop, ref POINT ppt);
 
     [DllImport("shell32.dll")]
     internal static extern void DragFinish(IntPtr hDrop);
@@ -279,11 +279,11 @@ static partial class NativeMethods
     /// Adds an UAC shield icon to the Button control.
     /// </summary>
     /// <param name="b"></param>
-    /// <returns></returns>
-    static internal uint AddShieldToButton(Button b)
+    /// <returns>None</returns>
+    static internal void AddShieldToButton(Button b)
     {
         b.FlatStyle = FlatStyle.System;
-        return SendMessage(b.Handle, BCM_SETSHIELD, 0, 0xFFFFFFFF);
+        _ = SendMessage(b.Handle, BCM_SETSHIELD, IntPtr.Zero, (IntPtr)1);
     }
 
     /// <summary>
@@ -327,8 +327,8 @@ static partial class NativeMethods
             }
 
             IShellLinkW shellLink = (IShellLinkW)link;
-
-            StringBuilder pathBuffer = new StringBuilder(MAX_PATH);
+            const int MaxShortcutPathLength = 32768;
+            StringBuilder pathBuffer = new StringBuilder(MaxShortcutPathLength);
 
             WIN32_FIND_DATAW findData = new WIN32_FIND_DATAW();
 

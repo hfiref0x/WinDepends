@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       CASSEMBLYREFANALYZER.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        04 Nov 2026
+*  DATE:        24 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
@@ -20,6 +20,7 @@ using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml.Linq;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace WinDepends;
 
@@ -76,7 +77,7 @@ internal sealed class ExpiringCache<TValue>
 
     internal ExpiringCache(TimeSpan ttl, int maxSize)
     {
-        _store = new ConcurrentDictionary<string, (TValue, long)>(StringComparer.Ordinal);
+        _store = new ConcurrentDictionary<string, (TValue, long)>(StringComparer.OrdinalIgnoreCase);
         _ttlTicks = ttl.Ticks;
         _maxSize = maxSize;
     }
@@ -572,13 +573,24 @@ public static class CAssemblyRefAnalyzer
 
                         if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(newVersionStr))
                         {
+                            //
+                            // The .NET config schema allows both a range
+                            // ("1.0.0.0-2.0.0.0") and a single exact version
+                            // ("1.0.0.0") for oldVersion.
+                            //
                             string[] oldVersionParts = oldVersionStr?.Split('-');
                             if (oldVersionParts?.Length == 2 &&
-                                Version.TryParse(oldVersionParts[0], out Version minVersion) &&
-                                Version.TryParse(oldVersionParts[1], out Version maxVersion) &&
+                                Version.TryParse(oldVersionParts[0].Trim(), out Version minVersion) &&
+                                Version.TryParse(oldVersionParts[1].Trim(), out Version maxVersion) &&
                                 Version.TryParse(newVersionStr, out Version newVersion))
                             {
                                 redirects[name] = (minVersion, maxVersion, newVersion, publicKeyToken);
+                            }
+                            else if (oldVersionParts?.Length == 1 &&
+                                Version.TryParse(oldVersionParts[0].Trim(), out Version exactVersion) &&
+                                Version.TryParse(newVersionStr, out Version newVersionExact))
+                            {
+                                redirects[name] = (exactVersion, exactVersion, newVersionExact, publicKeyToken);
                             }
                         }
                     }
@@ -594,6 +606,8 @@ public static class CAssemblyRefAnalyzer
         }
         catch
         {
+            // An unexpected error while reading binding redirects
+            // must never abort assembly resolution - proceed without redirects.
         }
         return redirects;
     }
@@ -1146,7 +1160,7 @@ public static class CAssemblyRefAnalyzer
         string pkt = parts[3].Split('=')[1].Trim();
 
         if (string.Equals(culture, "neutral", StringComparison.OrdinalIgnoreCase))
-            culture = "neutral";
+            culture = string.Empty; // GAC directory names encode a neutral culture as empty.
 
         string archSuffix = "GAC_MSIL";
         switch (cpuType)

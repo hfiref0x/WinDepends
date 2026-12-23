@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CBUFFERCHAIN.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        23 May 2026
+*  DATE:        23 Dec 2026
 *  
 *  Linked receive buffer chain for variable-length server responses.
 *
@@ -52,8 +52,9 @@ public class CBufferChain // keep as simple as possible
     }
 
     /// <summary>
-    /// Concatenates all nodes in this buffer chain into a single string, 
-    /// trimming trailing nulls per node and skipping carriage-return and line-feed characters.
+    /// Concatenates the received characters (per <see cref="DataSize"/>) of all 
+    /// nodes in this buffer chain into a single string, skipping
+    /// carriage-return and line-feed characters.
     /// </summary>
     /// <returns>The concatenated content without CR/LF characters.</returns>
     public string BufferToStringNoCRLF()
@@ -66,10 +67,7 @@ public class CBufferChain // keep as simple as possible
         {
             if (chain.Data is { Length: > 0 })
             {
-                int length = chain.Data.Length;
-                while (length > 0 && chain.Data[length - 1] == '\0')
-                    length--;
-                estimatedLength += length;
+                estimatedLength += (int)Math.Min(chain.DataSize, (uint)chain.Data.Length);
             }
             chain = chain.Next;
         } while (chain != null);
@@ -82,10 +80,9 @@ public class CBufferChain // keep as simple as possible
         {
             if (chain.Data is { Length: > 0 } data)
             {
-                // Find last non-null character index
-                int length = data.Length;
-                while (length > 0 && data[length - 1] == '\0')
-                    length--;
+                // Process only the characters actually received (DataSize).
+                // The remaining array capacity is not part of the received data.
+                int length = (int)Math.Min(chain.DataSize, (uint)data.Length);
 
                 // Process characters
                 for (int i = 0; i < length; i++)

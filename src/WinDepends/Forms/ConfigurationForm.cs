@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CONFIGURATIONFORM.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        07 Nov 2026
+*  DATE:        23 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
@@ -30,6 +30,7 @@ public partial class ConfigurationForm : Form
     TreeNode m_UserDefinedDirectoryNodeUM;
     TreeNode m_UserDefinedDirectoryNodeKM;
     readonly ConfigurationTabIndex m_CurrentPageIndex;
+    ToolTip _sharedToolTip;
 
     public ConfigurationForm(string currentFileName, bool is64bitFile,
         CConfiguration currentConfiguration, CCoreClient coreClient,
@@ -276,7 +277,14 @@ public partial class ConfigurationForm : Form
 
     private void CheckServerFileState(string fileName)
     {
-        ServerFileState.Font = new Font(ServerFileState.Font, FontStyle.Bold);
+        //
+        // Apply the bold style once.
+        //
+        if ((ServerFileState.Font.Style & FontStyle.Bold) != FontStyle.Bold)
+        {
+            ServerFileState.Font = new Font(ServerFileState.Font, FontStyle.Bold);
+        }
+
         if (string.IsNullOrEmpty(fileName))
         {
             ServerFileState.Text = "No file selected";
@@ -333,10 +341,10 @@ public partial class ConfigurationForm : Form
             new TooltipInfo(AddUserDirectoryDriversButton, "Browse and add user directory")
         ];
 
+        _sharedToolTip = new ToolTip();
         foreach (var tooltipInfo in tooltips)
         {
-            ToolTip tooltip = new();
-            tooltip.SetToolTip(tooltipInfo.Control, tooltipInfo.AssociatedText);
+            _sharedToolTip.SetToolTip(tooltipInfo.Control, tooltipInfo.AssociatedText);
         }
 
         SelectGuiFontSize(_config.GuiFontSize);
@@ -1147,5 +1155,8 @@ public partial class ConfigurationForm : Form
     {
         if (_coreClient != null)
             _coreClient.ServerStateChanged -= CoreClient_ServerStateChanged;
+
+        _sharedToolTip?.Dispose();
+        _sharedToolTip = null;
     }
 }

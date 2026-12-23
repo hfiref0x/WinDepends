@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       MAINFORM.MODULES.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        11 Nov 2026
+*  DATE:        23 Dec 2026
 *  
 *  Module tree, list, and navigation routines for main form.
 *
@@ -748,11 +748,13 @@ public partial class MainForm
     /// <param name="e"></param>
     private void LVModulesSearchForVirtualItem(object sender, SearchForVirtualItemEventArgs e)
     {
-        foreach (var module in _loadedModulesList)
+        for (int i = 0; i < _loadedModulesList.Count; i++)
         {
-            if (module.FileName.Equals(e.Text, StringComparison.OrdinalIgnoreCase))
+            var module = _loadedModulesList[i];
+
+            if (string.Equals(module.FileName, e.Text, StringComparison.OrdinalIgnoreCase))
             {
-                e.Index = _loadedModulesList.IndexOf(module);
+                e.Index = i;
                 return;
             }
         }

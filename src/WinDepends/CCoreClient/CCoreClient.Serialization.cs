@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       CCORECLIENT.SERIALIZATION.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        14 Jul 2026
+*  DATE:        23 Dec 2026
 *  
 *  Data serialization for Core Server communication class.
 *
@@ -40,33 +40,6 @@ public partial class CCoreClient
     /// <summary>
     /// Deserializes JSON data into an object of the specified type.
     /// </summary>
-    /// <param name="FileName">The filename for error reporting.</param>
-    /// <param name="objectType">The type to deserialize into.</param>
-    /// <param name="data">The JSON data string.</param>
-    /// <returns>The deserialized object, or null if deserialization fails.</returns>
-    object DeserializeDataJSON(string FileName, Type objectType, string data)
-    {
-        if (string.IsNullOrEmpty(data))
-            return null;
-
-        try
-        {
-            // Try to find pre-created serializer
-            DataContractJsonSerializer serializer = GetSerializerForType(objectType);
-            using MemoryStream ms = new(Encoding.Unicode.GetBytes(data));
-            return serializer.ReadObject(ms);
-        }
-        catch (Exception ex)
-        {
-            _addLogMessage($"Data deserialization failed: {ex.Message}", LogMessageType.ErrorOrWarning);
-            _addLogMessage($"Failed to analyze {FileName}", LogMessageType.ErrorOrWarning);
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Deserializes JSON data into an object of the specified type.
-    /// </summary>
     /// <param name="objectType">The type to deserialize into.</param>
     /// <param name="data">The JSON data string.</param>
     /// <returns>The deserialized object, or null if deserialization fails.</returns>
@@ -87,5 +60,27 @@ public partial class CCoreClient
             _addLogMessage($"Data deserialization failed: {ex.Message}", LogMessageType.ErrorOrWarning);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Deserializes JSON data into an object of the specified type.
+    /// </summary>
+    /// <param name="FileName">The filename for error reporting.</param>
+    /// <param name="objectType">The type to deserialize into.</param>
+    /// <param name="data">The JSON data string.</param>
+    /// <returns>The deserialized object, or null if deserialization fails.</returns>
+    object DeserializeDataJSON(string FileName, Type objectType, string data)
+    {
+        if (string.IsNullOrEmpty(data))
+            return null;
+
+        var result = DeserializeDataJSON(objectType, data);
+        if (result == null)
+        {
+            _addLogMessage($"Failed to analyze {FileName}", LogMessageType.ErrorOrWarning);
+            return null;
+        }
+
+        return result;
     }
 }

@@ -3,7 +3,7 @@
 *
 *  Created on: Aug 04, 2024
 *
-*  Modified on: Nov 08, 2026
+*  Modified on: Dec 23, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -116,7 +116,7 @@ int sendstring_plaintext(
 );
 
 int sendstring_plaintext_no_track(
-    _In_ SOCKET s, 
+    _In_ SOCKET s,
     _In_ const wchar_t* Buffer
 );
 
@@ -132,12 +132,14 @@ VOID unload_apiset_namespace(
 _Success_(return != NULL) LPWSTR resolve_apiset_name(
     _In_ LPCWSTR apiset_name,
     _In_opt_ LPCWSTR parent_name,
-    _Out_ SIZE_T * name_length
+    _Out_ SIZE_T * name_length,
+    _Out_opt_ LPWSTR * resolved_contract_name,
+    _Out_opt_ SIZE_T * resolved_contract_length
 );
 
 unsigned long strtoul_w(_In_ const wchar_t* s);
 wchar_t* _filepath_w(
-    _In_ const wchar_t* fname, 
+    _In_ const wchar_t* fname,
     _Out_ wchar_t* fpath);
 
 DWORD calc_mapped_file_chksum(
@@ -148,7 +150,7 @@ DWORD calc_mapped_file_chksum(
 LPVOID get_manifest_base64(
     _In_ HMODULE module);
 
-_Success_(return) BOOL 
+_Success_(return) BOOL
 get_params_token(
     _In_ LPCWSTR params,
     _In_ ULONG token_index,
@@ -156,7 +158,7 @@ get_params_token(
     _In_ ULONG buffer_length, //in chars
     _Out_ PULONG token_len);
 
-_Success_(return) 
+_Success_(return)
 BOOL get_params_option(
     _In_ LPCWSTR params,
     _In_ LPCWSTR option_name,
@@ -166,15 +168,15 @@ BOOL get_params_option(
     _Out_opt_ PULONG param_length);
 
 BOOL next_command_line_token(
-    _Inout_ LPCWSTR* cursor,
-    _Out_ LPCWSTR* tokenStart,
+    _Inout_ LPCWSTR * cursor,
+    _Out_ LPCWSTR * tokenStart,
     _Out_ PSIZE_T tokenLength);
 
 LPVOID heap_calloc(_In_opt_ HANDLE heap, _In_ SIZE_T size);
 BOOL heap_free(_In_opt_ HANDLE heap, _In_ LPVOID memory);
 
 int ex_filter(_In_ unsigned int code, _In_ struct _EXCEPTION_POINTERS* ep);
-int ex_filter_dbg(_In_ WCHAR* fileName, _In_ unsigned int code, _In_ struct _EXCEPTION_POINTERS* ep);
+int ex_filter_dbg(_In_ WCHAR * fileName, _In_ unsigned int code, _In_ struct _EXCEPTION_POINTERS* ep);
 
 typedef enum _exception_location {
     ex_headers = 0,
@@ -193,7 +195,7 @@ SIZE_T ansi_to_wide_copy(
     _Out_writes_(dest_cch) _Post_z_ WCHAR * dest,
     _In_ SIZE_T dest_cch);
 
-_Success_(return) 
+_Success_(return)
 BOOL json_escape_string(
     _In_z_ LPCWSTR src,
     _Out_writes_to_(dest_cch, *out_len) _Post_z_ LPWSTR dest,
@@ -201,6 +203,6 @@ BOOL json_escape_string(
     _Out_opt_ SIZE_T * out_len);
 
 BOOL select_server_port(
-    _Out_ u_short* serverPort);
+    _Out_ u_short * serverPort);
 
 #endif /* _UTIL_H_ */

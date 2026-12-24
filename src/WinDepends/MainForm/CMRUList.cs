@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CMRULIST.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        03 Nov 2026
+*  DATE:        23 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
@@ -95,7 +95,7 @@ public sealed class CMRUList : IDisposable
         if (initialFiles == null)
             return;
 
-        foreach (var file in initialFiles)
+        foreach (var file in initialFiles.Reverse())
         {
             if (!string.IsNullOrEmpty(file) && File.Exists(file))
             {

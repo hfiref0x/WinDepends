@@ -126,9 +126,7 @@ DWORD WINAPI client_thread(
     s = thread_param->client_socket;
     server_ctx = thread_param->server_ctx;
     heap_free(NULL, thread_param);
-
-    InterlockedIncrement(&server_ctx->threads);
-    
+   
     StringCchPrintf(hello_msg, 
         ARRAYSIZE(hello_msg), 
         L"WinDepends.Core %u.%u.%u.%u built at %S\r\n",

@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CSYMBOLRESOLVER.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *  
-*  DATE:        04 Nov 2026
+*  DATE:        24 Dec 2026
 *
 *  MS Symbols resolver support class.
 *
@@ -217,7 +217,7 @@ public sealed class CSymbolResolver : IDisposable
 
     Thread _preloadWorkerThread;
     bool _workerStarted;
-    volatile bool _disposeRequested;
+    int _disposeRequested; // 0 = running, 1 = dispose requested (accessed via Interlocked)
 
     string _pendingModuleFileName = string.Empty;
     UInt64 _pendingModuleBaseAddress;
@@ -484,7 +484,7 @@ public sealed class CSymbolResolver : IDisposable
 
             _preloadSignal.WaitOne();
 
-            if (_disposeRequested)
+            if (_disposeRequested != 0)
                 break;
 
             lock (_stateLock)
@@ -520,7 +520,7 @@ public sealed class CSymbolResolver : IDisposable
                 {
                     lock (_dbgHelpLock)
                     {
-                        if (_disposeRequested)
+                        if (_disposeRequested != 0)
                             break;
 
                         loadedBase = LoadModuleNative(fileName, baseAddress, out lastError);
@@ -558,12 +558,7 @@ public sealed class CSymbolResolver : IDisposable
 
                 lock (_stateLock)
                 {
-                    bool isCancelled;
-
-                    lock (_stateLock)
-                    {
-                        isCancelled = requestId != _pendingRequestId;
-                    }
+                    bool isCancelled = requestId != _pendingRequestId;
 
                     if (isCancelled)
                     {
@@ -581,7 +576,7 @@ public sealed class CSymbolResolver : IDisposable
             }
         }
 
-        if (!_disposeRequested)
+        if (_disposeRequested == 0)
         {
             RaiseSymbolLoadStatusChanged(string.Empty, SymbolLoadState.Idle, string.Empty);
         }
@@ -625,10 +620,13 @@ public sealed class CSymbolResolver : IDisposable
             {
                 result = SymUnloadModule64(CurrentProcess, _nativeLoadedModuleBase);
             }
-        }
 
-        _nativeLoadedModuleBase = IntPtr.Zero;
-        _nativeLoadedModuleFileName = string.Empty;
+            if (result)
+            {
+                _nativeLoadedModuleBase = IntPtr.Zero;
+                _nativeLoadedModuleFileName = string.Empty;
+            }
+        }
 
         return result;
     }
@@ -701,7 +699,9 @@ public sealed class CSymbolResolver : IDisposable
 
     public void Dispose()
     {
-        _disposeRequested = true;
+        if (Interlocked.Exchange(ref _disposeRequested, 1) != 0)
+            return;
+
         _preloadSignal.Set();
 
         if (_preloadWorkerThread != null && _preloadWorkerThread.IsAlive)

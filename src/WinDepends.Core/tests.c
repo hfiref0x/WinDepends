@@ -3,7 +3,7 @@
 *
 *  Created on: Mar 07, 2025
 *
-*  Modified on: Mar 07, 2025
+*  Modified on: Dec 24, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -33,8 +33,19 @@ void test_api_setV6(PAPI_SET_NAMESPACE ApiSetNamespace)
     UNICODE_STRING Name, Resolved;
     WCHAR test[2000];
 
-    SIZE_T length = 0;
-    LPWSTR name = resolve_apiset_name(L"ext-ms-win-core-app-package-registration-l1-1-1", NULL, &length);
+    LPWSTR StemsToResolve[] = {
+        L"api-ms-win-core-url-l1",
+        L"api-ms-win-core-url-l1.dll",
+        L"api-ms-win-core-url-l1-1",
+        L"api-ms-win-core-synch-l1",
+        L"api-ms-win-core-com-private-l1",
+        L"api-ms-win-core-com",
+        L"ext-ms-win-fs-clfs-l1",
+        L"api-ms-win-core-this-stem-does-not-exist-l1"
+    };
+
+    SIZE_T length = 0, contract_length = 0;
+    LPWSTR name = resolve_apiset_name(L"ext-ms-win-core-app-package-registration-l1-1-1", NULL, &length, NULL, NULL);
     if (name) {
         wprintf(L"DLL: %s\r\n", name);
     }
@@ -53,6 +64,36 @@ void test_api_setV6(PAPI_SET_NAMESPACE ApiSetNamespace)
         {
             StringCbCopyN(test, sizeof(test), Resolved.Buffer, Resolved.Length);
             wprintf(L"APISET V6: %s --> %s\r\n", ToResolve6[i], test);
+        }
+    }
+
+    //
+    // Unversioned api set stems: resolve_apiset_name must expand them to
+    // the full versioned contract and resolve it to the host module.
+    //
+    for (ULONG i = 0; i < RTL_NUMBER_OF(StemsToResolve); i++) {
+
+        LPWSTR contract = NULL;
+        length = 0;
+        contract_length = 0;
+
+        name = resolve_apiset_name(StemsToResolve[i], NULL, &length, &contract, &contract_length);
+        if (name) {
+            if (contract) {
+                wprintf(L"APISET V6 STEM: %s --> %s --> %s\r\n", StemsToResolve[i], contract, name);
+            }
+            else {
+                wprintf(L"APISET V6 STEM: %s --> %s (no expansion)\r\n", StemsToResolve[i], name);
+            }
+        }
+        else {
+            wprintf(L"APISET V6 STEM: %s --> unresolved (expected for unknown stems)\r\n", StemsToResolve[i]);
+        }
+        if (contract) {
+            heap_free(NULL, contract);
+        }
+        if (name) {
+            heap_free(NULL, name);
         }
     }
 }
@@ -158,4 +199,3 @@ void test_api_set()
     test_api_setV2(ApiSetNamespace);
     FreeLibrary(hModule);
 }
-

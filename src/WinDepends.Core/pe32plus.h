@@ -69,29 +69,13 @@
 #define get_pe_dirbase_size(hdr, index, base, size) if (hdr->NumberOfRvaAndSizes > index) {base = hdr->DataDirectory[index].VirtualAddress; size = hdr->DataDirectory[index].Size;}
 #define define_3264_union(type, name) union name##__ {LPVOID uptr; type##32 *name##32; type##64 *name##64;} name;
 
-#if defined(__cplusplus)
-#define IMAGE_ALIGNOF(t) alignof(t)
-#else
-#define IMAGE_ALIGNOF(t) _Alignof(t)
-#endif
-
-static inline BOOL valid_image_range(
-    uintptr_t range_start,
-    size_t range_size,
-    uintptr_t image_base,
-    size_t image_size)
-{
-    return image_size <= MAXULONG_PTR - image_base &&
-        range_size <= image_size &&
-        range_start >= image_base &&
-        (range_start - image_base) <= (image_size - range_size);
-}
+#define valid_image_range(range_start, range_size, image_base, image_size) \
+    (((range_size) <= (image_size)) && \
+     ((range_start) >= (image_base)) && \
+     (((range_start) - (image_base)) <= ((image_size) - (range_size))))
 
 #define valid_image_structure(image_base, image_size, pointer, struct_type) \
-    (valid_image_range((uintptr_t)(pointer), sizeof(struct_type),           \
-                       (uintptr_t)(image_base), (size_t)(image_size))       \
-    && ((uintptr_t)(pointer) % IMAGE_ALIGNOF(struct_type) == 0))
-
+    valid_image_range((pointer), sizeof(struct_type), (image_base), (image_size))
 
 LPBYTE pe32open(
     _In_ SOCKET s,

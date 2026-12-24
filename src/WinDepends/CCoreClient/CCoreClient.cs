@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CCORECLIENT.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        10 Oct 2026
+*  DATE:        23 Dec 2026
 *  
 *  Core Server communication class.
 *
@@ -168,6 +168,7 @@ public partial class CCoreClient : IDisposable
             [typeof(CCoreImports)] = new DataContractJsonSerializer(typeof(CCoreImports)),
             [typeof(CCoreExports)] = new DataContractJsonSerializer(typeof(CCoreExports)),
             [typeof(CCoreDirectoryEntry)] = new DataContractJsonSerializer(typeof(CCoreDirectoryEntry)),
+            [typeof(List<CCoreDirectoryEntry>)] = new DataContractJsonSerializer(typeof(List<CCoreDirectoryEntry>)),
             [typeof(CCoreResolvedFileName)] = new DataContractJsonSerializer(typeof(CCoreResolvedFileName)),
             [typeof(CCoreApiSetNamespaceInfo)] = new DataContractJsonSerializer(typeof(CCoreApiSetNamespaceInfo)),
             [typeof(CCoreCallStats)] = new DataContractJsonSerializer(typeof(CCoreCallStats)),

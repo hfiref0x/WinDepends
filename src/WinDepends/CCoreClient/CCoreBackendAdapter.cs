@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CCOREBACKENDADAPTER.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        14 Jul 2026
+*  DATE:        23 Dec 2026
 *
 *  Core backend transport/protocol/domain adapter objects.
 *
@@ -238,8 +238,9 @@ internal static class CCoreProtocolMapper
                 responseType = typeof(CCoreExports);
                 return true;
             case ModuleInformationType.DataDirectories:
+                // The server replies with a JSON array of directory entries
                 request = new(CConsts.CMD_DATADIRS);
-                responseType = typeof(CCoreDirectoryEntry);
+                responseType = typeof(List<CCoreDirectoryEntry>);
                 return true;
             case ModuleInformationType.ApiSetName:
                 request = new($"apisetresolve {parameters}\r\n");

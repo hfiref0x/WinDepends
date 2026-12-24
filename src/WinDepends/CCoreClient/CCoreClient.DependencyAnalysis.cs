@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       CCORECLIENT.DEPENDENCYANALYSIS.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        04 Nov 2026
+*  DATE:        23 Dec 2026
 *  
 *  Module dependency/import/export analysis for 
 *  Core Server communication class.
@@ -138,7 +138,15 @@ public partial class CCoreClient
         bool isApiSetContract = CUtils.IsModuleNameApiSetContract(moduleName);
         if (isApiSetContract)
         {
-            moduleName = ResolveApiSetName(moduleName, parentModule);
+            string requestedApiSetName = moduleName;
+            moduleName = ResolveApiSetName(moduleName, parentModule, out string expandedContract);
+            if (!string.IsNullOrEmpty(expandedContract))
+            {
+                // The import table referenced an unversioned API set stub,
+                // report the versioned contract it was expanded against.
+                _addLogMessage($"Apiset stub \"{requestedApiSetName}\" was expanded to versioned contract \"{expandedContract}\".",
+                    LogMessageType.Information);
+            }
         }
 
         // Resolve module path.
@@ -170,7 +178,7 @@ public partial class CCoreClient
     /// <param name="module">The module to process.</param>
     void ProcessNetAssemblies(CModule module)
     {
-        var dependencies = CAssemblyRefAnalyzer.GetAssemblyDependencies(module);
+        var dependencies = CAssemblyRefAnalyzer.AnalyzeAssemblyReferences(module);
         CModule netDependent;
         foreach (var reference in dependencies)
         {

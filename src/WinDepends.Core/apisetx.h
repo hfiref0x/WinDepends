@@ -3,7 +3,7 @@
 *
 *  Created on: Aug 27, 2024
 *
-*  Modified on: Jun 04, 2025
+*  Modified on: Dec 23, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -230,6 +230,15 @@ typedef struct _API_SET_NAMESPACE_V6 {
 typedef struct _API_SET_NAMESPACE {
     ULONG Version;
 } API_SET_NAMESPACE, * PAPI_SET_NAMESPACE;
+
+NTSTATUS
+NTAPI
+ApiSetpExpandApiSetStemV6(
+    _In_ PAPI_SET_NAMESPACE ApiSetNamespace,
+    _In_ PCUNICODE_STRING ApiSetNameToResolve,
+    _In_opt_ PCUNICODE_STRING ParentName,
+    _Out_ PUNICODE_STRING OutputContract,
+    _Out_ PUNICODE_STRING OutputHost);
 
 NTSTATUS
 NTAPI

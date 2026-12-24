@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       CASSEMBLYREFANALYZER.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        04 Nov 2026
+*  DATE:        24 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
@@ -14,6 +14,7 @@
 * PARTICULAR PURPOSE.
 *
 *******************************************************************************/
+
 using System.Collections.Concurrent;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
@@ -76,7 +77,10 @@ internal sealed class ExpiringCache<TValue>
 
     internal ExpiringCache(TimeSpan ttl, int maxSize)
     {
-        _store = new ConcurrentDictionary<string, (TValue, long)>(StringComparer.Ordinal);
+        // Keys are Windows file paths (and path-derived fragments), which are
+        // case-insensitive; use a case-insensitive comparer so differently
+        // cased variants of the same path share a single entry.
+        _store = new ConcurrentDictionary<string, (TValue, long)>(StringComparer.OrdinalIgnoreCase);
         _ttlTicks = ttl.Ticks;
         _maxSize = maxSize;
     }
@@ -572,13 +576,23 @@ public static class CAssemblyRefAnalyzer
 
                         if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(newVersionStr))
                         {
+                            // The .NET config schema allows both a range
+                            // ("1.0.0.0-2.0.0.0") and a single exact version
+                            // ("1.0.0.0") for oldVersion.
                             string[] oldVersionParts = oldVersionStr?.Split('-');
+
                             if (oldVersionParts?.Length == 2 &&
-                                Version.TryParse(oldVersionParts[0], out Version minVersion) &&
-                                Version.TryParse(oldVersionParts[1], out Version maxVersion) &&
+                                Version.TryParse(oldVersionParts[0].Trim(), out Version minVersion) &&
+                                Version.TryParse(oldVersionParts[1].Trim(), out Version maxVersion) &&
                                 Version.TryParse(newVersionStr, out Version newVersion))
                             {
                                 redirects[name] = (minVersion, maxVersion, newVersion, publicKeyToken);
+                            }
+                            else if (oldVersionParts?.Length == 1 &&
+                                     Version.TryParse(oldVersionParts[0].Trim(), out Version exactVersion) &&
+                                     Version.TryParse(newVersionStr, out Version newVersionExact))
+                            {
+                                redirects[name] = (exactVersion, exactVersion, newVersionExact, publicKeyToken);
                             }
                         }
                     }
@@ -594,6 +608,8 @@ public static class CAssemblyRefAnalyzer
         }
         catch
         {
+            // Defensive: an unexpected error while reading binding redirects
+            // must never abort assembly resolution; proceed without redirects.
         }
         return redirects;
     }
@@ -1077,7 +1093,7 @@ public static class CAssemblyRefAnalyzer
 
         if (string.IsNullOrEmpty(publicKeyToken) || publicKeyToken == "null")
             return null;
-        
+
         namePrefix = assemblyName + ",";
         tokenFragment = "PublicKeyToken=" + publicKeyToken;
 
@@ -1146,7 +1162,7 @@ public static class CAssemblyRefAnalyzer
         string pkt = parts[3].Split('=')[1].Trim();
 
         if (string.Equals(culture, "neutral", StringComparison.OrdinalIgnoreCase))
-            culture = "neutral";
+            culture = string.Empty; // GAC directory names encode a neutral culture as empty.
 
         string archSuffix = "GAC_MSIL";
         switch (cpuType)
@@ -1347,74 +1363,45 @@ public static class CAssemblyRefAnalyzer
         {
             string rid = GetRuntimeIdentifier(cpuType);
 
-            string sharedDir = Path.Combine(dotnetRoot, "shared", "Microsoft.NETCore.App");
-            if (Directory.Exists(sharedDir))
-            {
-                var directories = EnumerateDirectoriesByVersionDesc(sharedDir);
-                foreach (var versionDir in directories)
-                {
-                    if (!string.IsNullOrEmpty(rid))
-                    {
-                        string archDir = Path.Combine(versionDir, rid);
-                        if (Directory.Exists(archDir))
-                        {
-                            candidate = Path.Combine(archDir, assemblyName + CConsts.DllFileExt);
-                            if (File.Exists(candidate) && IsValidArchitectureCached(candidate, cpuType))
-                                return candidate;
-                        }
-                    }
+            candidate = ProbeSharedFramework(Path.Combine(dotnetRoot, "shared", "Microsoft.NETCore.App"), assemblyName, rid, cpuType) ??
+                        ProbeSharedFramework(Path.Combine(dotnetRoot, "shared", "Microsoft.WindowsDesktop.App"), assemblyName, rid, cpuType) ??
+                        ProbeSharedFramework(Path.Combine(dotnetRoot, "shared", "Microsoft.AspNetCore.App"), assemblyName, rid, cpuType);
+        }
 
-                    candidate = Path.Combine(versionDir, assemblyName + CConsts.DllFileExt);
-                    if (File.Exists(candidate) && IsValidArchitectureCached(candidate, cpuType))
-                        return candidate;
+        return candidate;
+    }
+
+    /// <summary>
+    /// Searches a shared framework directory for the given assembly, probing
+    /// the RID-specific subdirectory of every version before the version
+    /// directory itself.
+    /// </summary>
+    /// <param name="sharedDir">Path to the shared framework root (e.g. &lt;dotnet&gt;\shared\Microsoft.NETCore.App).</param>
+    /// <param name="assemblyName">Name of the assembly to look for.</param>
+    /// <param name="rid">Runtime identifier subdirectory to probe first, or null to skip.</param>
+    /// <param name="cpuType">CPU type used to validate candidate architectures.</param>
+    /// <returns>The full path of a matching assembly, or null when not found.</returns>
+    private static string ProbeSharedFramework(string sharedDir, string assemblyName, string rid, CpuType cpuType)
+    {
+        if (!Directory.Exists(sharedDir))
+            return null;
+
+        foreach (var versionDir in EnumerateDirectoriesByVersionDesc(sharedDir))
+        {
+            if (!string.IsNullOrEmpty(rid))
+            {
+                string archDir = Path.Combine(versionDir, rid);
+                if (Directory.Exists(archDir))
+                {
+                    string archCandidate = Path.Combine(archDir, assemblyName + CConsts.DllFileExt);
+                    if (File.Exists(archCandidate) && IsValidArchitectureCached(archCandidate, cpuType))
+                        return archCandidate;
                 }
             }
 
-            string desktopDir = Path.Combine(dotnetRoot, "shared", "Microsoft.WindowsDesktop.App");
-            if (Directory.Exists(desktopDir))
-            {
-                var directories = EnumerateDirectoriesByVersionDesc(desktopDir);
-                foreach (var versionDir in directories)
-                {
-                    if (!string.IsNullOrEmpty(rid))
-                    {
-                        string archDir = Path.Combine(versionDir, rid);
-                        if (Directory.Exists(archDir))
-                        {
-                            candidate = Path.Combine(archDir, assemblyName + CConsts.DllFileExt);
-                            if (File.Exists(candidate) && IsValidArchitectureCached(candidate, cpuType))
-                                return candidate;
-                        }
-                    }
-
-                    candidate = Path.Combine(versionDir, assemblyName + CConsts.DllFileExt);
-                    if (File.Exists(candidate) && IsValidArchitectureCached(candidate, cpuType))
-                        return candidate;
-                }
-            }
-
-            string aspnetDir = Path.Combine(dotnetRoot, "shared", "Microsoft.AspNetCore.App");
-            if (Directory.Exists(aspnetDir))
-            {
-                var directories = EnumerateDirectoriesByVersionDesc(aspnetDir);
-                foreach (var versionDir in directories)
-                {
-                    if (!string.IsNullOrEmpty(rid))
-                    {
-                        string archDir = Path.Combine(versionDir, rid);
-                        if (Directory.Exists(archDir))
-                        {
-                            candidate = Path.Combine(archDir, assemblyName + CConsts.DllFileExt);
-                            if (File.Exists(candidate) && IsValidArchitectureCached(candidate, cpuType))
-                                return candidate;
-                        }
-                    }
-
-                    candidate = Path.Combine(versionDir, assemblyName + CConsts.DllFileExt);
-                    if (File.Exists(candidate) && IsValidArchitectureCached(candidate, cpuType))
-                        return candidate;
-                }
-            }
+            string candidate = Path.Combine(versionDir, assemblyName + CConsts.DllFileExt);
+            if (File.Exists(candidate) && IsValidArchitectureCached(candidate, cpuType))
+                return candidate;
         }
 
         return null;
@@ -1438,16 +1425,6 @@ public static class CAssemblyRefAnalyzer
             default:
                 return null;
         }
-    }
-
-    /// <summary>
-    /// Main entry point for analyzing a PE file's assembly dependencies
-    /// </summary>
-    /// <param name="module">CModule instance representing the .NET PE file</param>
-    /// <returns>List of assembly references with resolved paths</returns>
-    public static List<AssemblyReference> GetAssemblyDependencies(CModule module)
-    {
-        return AnalyzeAssemblyReferences(module);
     }
 
     /// <summary>

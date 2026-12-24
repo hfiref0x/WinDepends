@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CDEPENDSANALYSISSERVICE.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        03 Nov 2026
+*  DATE:        24 Dec 2026
 *
 *  CDepends analysis service.
 *
@@ -576,7 +576,7 @@ internal sealed class CDependsAnalysisService
             module);
 
         openStatus = _coreClient.OpenModule(
-            ref module,
+            module,
             effectiveSettings);
 
         if (openStatus != ModuleOpenStatus.Okay)
@@ -1100,62 +1100,11 @@ internal sealed class CDependsAnalysisService
         switch (openStatus)
         {
             case ModuleOpenStatus.Okay:
-
                 HandleOpenedModule(
                     module,
                     settings,
                     currentModuleIsRoot,
                     context);
-                break;
-
-            case ModuleOpenStatus.ErrorUnspecified:
-                context.AddLogMessage(
-                    $"Module \"{module.FileName}\" analysis failed.",
-                    LogMessageType.ErrorOrWarning,
-                    null,
-                    true,
-                    true,
-                    module);
-                break;
-
-            case ModuleOpenStatus.ErrorSendCommand:
-                context.AddLogMessage(
-                    $"Send command has failed for module \"{module.FileName}\".",
-                    LogMessageType.ErrorOrWarning,
-                    null,
-                    true,
-                    true,
-                    module);
-                break;
-
-            case ModuleOpenStatus.ErrorReceivedDataInvalid:
-                context.AddLogMessage(
-                    $"Received invalid data for module \"{module.FileName}\".",
-                    LogMessageType.ErrorOrWarning,
-                    null,
-                    true,
-                    true,
-                    module);
-                break;
-
-            case ModuleOpenStatus.ErrorFileNotMapped:
-                context.AddLogMessage(
-                    $"Server failed to map input module \"{module.FileName}\".",
-                    LogMessageType.ErrorOrWarning,
-                    null,
-                    true,
-                    true,
-                    module);
-                break;
-
-            case ModuleOpenStatus.ErrorCannotReadFileHeaders:
-                context.AddLogMessage(
-                    $"Server failed to read headers of module \"{module.FileName}\".",
-                    LogMessageType.ErrorOrWarning,
-                    null,
-                    true,
-                    true,
-                    module);
                 break;
 
             case ModuleOpenStatus.ErrorInvalidHeadersOrSignatures:
@@ -1164,6 +1113,32 @@ internal sealed class CDependsAnalysisService
 
             case ModuleOpenStatus.ErrorFileNotFound:
                 HandleFileNotFound(module, context);
+                break;
+
+            default:
+                string message = openStatus switch
+                {
+                    ModuleOpenStatus.ErrorUnspecified =>
+                        $"Module \"{module.FileName}\" analysis failed.",
+                    ModuleOpenStatus.ErrorSendCommand =>
+                        $"Send command has failed for module \"{module.FileName}\".",
+                    ModuleOpenStatus.ErrorReceivedDataInvalid =>
+                        $"Received invalid data for module \"{module.FileName}\".",
+                    ModuleOpenStatus.ErrorFileNotMapped =>
+                        $"Server failed to map input module \"{module.FileName}\".",
+                    ModuleOpenStatus.ErrorCannotReadFileHeaders =>
+                        $"Server failed to read headers of module \"{module.FileName}\".",
+                    _ =>
+                        $"Module \"{module.FileName}\" analysis failed."
+                };
+
+                context.AddLogMessage(
+                    message,
+                    LogMessageType.ErrorOrWarning,
+                    null,
+                    true,
+                    true,
+                    module);
                 break;
         }
     }
@@ -1203,51 +1178,61 @@ internal sealed class CDependsAnalysisService
 
         ReportModuleProgress(context, CDependsAnalysisProgressStage.ReadingHeaders, module);
 
-        module.IsProcessed = _coreClient.GetModuleHeadersInformation(module);
-
         //
-        // If this is root module, setup resolver.
+        // Everything below queries the core server for the module mapped by
+        // OpenModule, so CloseModule must run even when a query throws,
+        // otherwise the module stays mapped in the core server process.
         //
-        if (currentModuleIsRoot)
+        try
         {
-            CPathResolver.QueryFileInformation(module);
-        }
+            module.IsProcessed = _coreClient.GetModuleHeadersInformation(module);
 
-        ReportModuleProgress(context, CDependsAnalysisProgressStage.ReadingImportsAndExports, module);
+            //
+            // If this is root module, setup resolver.
+            //
+            if (currentModuleIsRoot)
+            {
+                CPathResolver.QueryFileInformation(module);
+            }
 
-        _coreClient.GetModuleImportExportInformation(
-            module,
-            context.Configuration.SearchOrderListUM,
-            context.Configuration.SearchOrderListKM,
-            context.ParentImportsHashTable,
-            settings.EnableExperimentalFeatures,
-            settings.ExpandForwarders);
+            ReportModuleProgress(context, CDependsAnalysisProgressStage.ReadingImportsAndExports, module);
 
-        //
-        // Collect forwarders if exists.
-        // Has local settings priority over global.
-        //
-        if (settings.ExpandForwarders)
-        {
-            ReportModuleProgress(context, CDependsAnalysisProgressStage.ExpandingForwarders, module);
-
-            _coreClient.ExpandAllForwarderModules(
+            _coreClient.GetModuleImportExportInformation(
                 module,
                 context.Configuration.SearchOrderListUM,
                 context.Configuration.SearchOrderListKM,
-                context.ParentImportsHashTable);
+                context.ParentImportsHashTable,
+                settings.EnableExperimentalFeatures,
+                settings.ExpandForwarders);
 
-            // Validate forwarded exports after expansion.
-            _coreClient.ValidateForwardedExports(module);
+            //
+            // Collect forwarders if exists.
+            // Has local settings priority over global.
+            //
+            if (settings.ExpandForwarders)
+            {
+                ReportModuleProgress(context, CDependsAnalysisProgressStage.ExpandingForwarders, module);
+
+                _coreClient.ExpandAllForwarderModules(
+                    module,
+                    context.Configuration.SearchOrderListUM,
+                    context.Configuration.SearchOrderListKM,
+                    context.ParentImportsHashTable);
+
+                // Validate forwarded exports after expansion.
+                _coreClient.ValidateForwardedExports(module);
+            }
+
+            if (settings.UseStats)
+            {
+                ReportModuleProgress(context, CDependsAnalysisProgressStage.ReadingStatistics, module);
+                stats = _coreClient.GetCoreCallStats();
+            }
         }
-
-        if (settings.UseStats)
+        finally
         {
-            ReportModuleProgress(context, CDependsAnalysisProgressStage.ReadingStatistics, module);
-            stats = _coreClient.GetCoreCallStats();
+            _coreClient.CloseModule();
         }
-
-        _coreClient.CloseModule();
 
         //
         // Display statistics.
@@ -1557,3 +1542,4 @@ internal sealed class CDependsAnalysisService
     }
 
 }
+

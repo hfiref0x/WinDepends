@@ -3,7 +3,7 @@
 *
 *  Created on: Dec 06, 2024
 *
-*  Modified on: Nov 05, 2026
+*  Modified on: Dec 24, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -215,6 +215,192 @@ ApiSetResolveToHostV6(
         Output->Length = (USHORT)hostEntry->ValueLength;
         Output->MaximumLength = Output->Length;
         Output->Buffer = API_SET_VALUE_ENTRY_VALUE_V6(ApiSetNamespace, hostEntry);
+
+        resolved = TRUE;
+
+    } while (FALSE);
+
+    return resolved ? STATUS_SUCCESS : STATUS_APISET_NOT_PRESENT;
+}
+
+BOOLEAN
+NTAPI
+ApiSetpValidateVersionSuffix(
+    _In_ WCHAR* Suffix,
+    _In_ ULONG CharactersCount,
+    _Out_opt_ PULONG VersionA,
+    _Out_opt_ PULONG VersionB
+)
+{
+    ULONG valueA = 0, valueB = 0;
+    ULONG i = 0, digits;
+
+    if (VersionA)
+        *VersionA = valueA;
+    if (VersionB)
+        *VersionB = valueB;
+
+    for (digits = 0; i < CharactersCount && Suffix[i] >= L'0' && Suffix[i] <= L'9'; i++, digits++) {
+        if (valueA < 0x0FFFFFFF)
+            valueA = valueA * 10 + (ULONG)(Suffix[i] - L'0');
+    }
+    if (digits == 0 || digits > 9)
+        return FALSE;
+
+    if (i == CharactersCount) {
+        if (VersionA) 
+            *VersionA = valueA;
+        if (VersionB) 
+            *VersionB = 0;
+        return TRUE;
+    }
+
+    if (Suffix[i] != L'-')
+        return FALSE;
+
+    i++;
+
+    for (digits = 0; i < CharactersCount && Suffix[i] >= L'0' && Suffix[i] <= L'9'; i++, digits++) {
+        if (valueB < 0x0FFFFFFF)
+            valueB = valueB * 10 + (ULONG)(Suffix[i] - L'0');
+    }
+    if (digits == 0 || digits > 9 || i != CharactersCount)
+        return FALSE;
+
+    if (VersionA) 
+        *VersionA = valueA;
+    if (VersionB) 
+        *VersionB = valueB;
+    return TRUE;
+}
+
+NTSTATUS
+NTAPI
+ApiSetpExpandApiSetStemV6(
+    _In_ PAPI_SET_NAMESPACE ApiSetNamespace,
+    _In_ PCUNICODE_STRING ApiSetNameToResolve,
+    _In_opt_ PCUNICODE_STRING ParentName,
+    _Out_ PUNICODE_STRING OutputContract,
+    _Out_ PUNICODE_STRING OutputHost
+)
+{
+    BOOLEAN resolved = FALSE;
+    ULONG requestChars, stemLength, entryIndex, entryNameChars, versionA = 0, versionB = 0;
+    ULONG bestVersionA = 0, bestVersionB = 0;
+    WCHAR* nameBuffer, * entryName;
+    PAPI_SET_NAMESPACE_V6 apiSetNamespaceV6;
+    PAPI_SET_NAMESPACE_ENTRY_V6 entry, bestEntry = NULL;
+    PAPI_SET_VALUE_ENTRY_V6 hostEntry;
+
+    apiSetNamespaceV6 = (PAPI_SET_NAMESPACE_V6)ApiSetNamespace;
+
+    do {
+
+        if (!ApiSetpValidateNameToResolve(ApiSetNameToResolve))
+            break;
+
+        nameBuffer = ApiSetNameToResolve->Buffer;
+        requestChars = (ULONG)ApiSetNameToResolve->Length / sizeof(WCHAR);
+        stemLength = requestChars;
+
+        //
+        // Drop a trailing ".dll" extension if the caller included one.
+        //
+        if (stemLength > API_SET_DLL_EXT_U_NAME_LENGTH &&
+            locase_w(nameBuffer[stemLength - 4]) == L'.' &&
+            locase_w(nameBuffer[stemLength - 3]) == L'd' &&
+            locase_w(nameBuffer[stemLength - 2]) == L'l' &&
+            locase_w(nameBuffer[stemLength - 1]) == L'l')
+        {
+            stemLength -= API_SET_DLL_EXT_U_NAME_LENGTH;
+        }
+
+        //
+        // Drop trailing hyphens left over from a partial version reference.
+        //
+        while (stemLength > 0 && nameBuffer[stemLength - 1] == L'-')
+            stemLength--;
+
+        if (stemLength < API_SET_PREFIX_NAME_U_LENGTH + 4)
+            break;
+
+        for (entryIndex = 0; entryIndex < apiSetNamespaceV6->Count; entryIndex++) {
+
+            entry = (PAPI_SET_NAMESPACE_ENTRY_V6)RtlOffsetToPointer(ApiSetNamespace,
+                apiSetNamespaceV6->NamespaceEntryOffset + (SIZE_T)entryIndex * sizeof(API_SET_NAMESPACE_ENTRY_V6));
+
+            entryNameChars = entry->NameLength / sizeof(WCHAR);
+            if (entryNameChars <= stemLength || entryNameChars > 0xFFFF / (ULONG)sizeof(WCHAR))
+                continue;
+
+            entryName = API_SET_NAMESPACE_ENTRY_NAME_V6(ApiSetNamespace, entry);
+
+            //
+            // The entry must extend the request by a version suffix;
+            // prefix comparison is case-insensitive like the exact lookup.
+            //
+            if (entryName[stemLength] != L'-')
+                continue;
+
+            if (0 != gsup.RtlCompareUnicodeStrings(nameBuffer,
+                stemLength,
+                entryName,
+                stemLength,
+                TRUE))
+            {
+                continue;
+            }
+
+            if (!ApiSetpValidateVersionSuffix(entryName + stemLength + 1,
+                entryNameChars - stemLength - 1,
+                &versionA,
+                &versionB))
+            {
+                continue;
+            }
+
+            if (bestEntry == NULL ||
+                versionA > bestVersionA ||
+                (versionA == bestVersionA && versionB > bestVersionB))
+            {
+                bestVersionA = versionA;
+                bestVersionB = versionB;
+                bestEntry = entry;
+            }
+        }
+
+        if (!bestEntry)
+            break;
+
+        if (bestEntry->Count > 1 && ParentName) {
+
+            hostEntry = ApiSetpSearchForApiSetHostV6(bestEntry,
+                ParentName->Buffer,
+                ParentName->Length / sizeof(WCHAR),
+                apiSetNamespaceV6);
+
+        }
+        else if (bestEntry->Count > 0) {
+
+            hostEntry = API_SET_VALUE_ENTRY_V6(apiSetNamespaceV6,
+                bestEntry,
+                0);
+        }
+        else {
+            break;
+        }
+
+        if (IS_API_SET_EMPTY_VALUE_ENTRY_V6(hostEntry)) {
+            return STATUS_APISET_NOT_HOSTED;
+        }
+
+        OutputContract->Length = (USHORT)bestEntry->NameLength;
+        OutputContract->MaximumLength = OutputContract->Length;
+        OutputContract->Buffer = API_SET_NAMESPACE_ENTRY_NAME_V6(ApiSetNamespace, bestEntry);
+
+        OutputHost->Length = (USHORT)hostEntry->ValueLength;
+        OutputHost->MaximumLength = OutputHost->Length;
+        OutputHost->Buffer = API_SET_VALUE_ENTRY_VALUE_V6(ApiSetNamespace, hostEntry);
 
         resolved = TRUE;
 

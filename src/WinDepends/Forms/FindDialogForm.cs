@@ -1,17 +1,17 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       FINDDIALOGFORM.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        21 Apr 2026
+*  DATE:        23 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
-* TO THE IMPLIED WARRANTIES OF MERCHANTABILITY AND/OR FITNESS FOR A
-* PARTICULAR PURPOSE.
+* TO THE IMPLIED WARRANTIES OF MERCHANTABILITY AND/OR FITNESS FOR 
+* A PARTICULAR PURPOSE.
 *
 *******************************************************************************/
 namespace WinDepends;
@@ -20,6 +20,7 @@ public partial class FindDialogForm : Form
 {
     private readonly MainForm mainForm;
     readonly CConfiguration _config;
+    EventHandler _positionRelativeToMainFormHandler;
 
     public FindDialogForm(MainForm parent, CConfiguration currentConfiguration)
     {
@@ -33,12 +34,16 @@ public partial class FindDialogForm : Form
         PositionDialogRelativeToMainForm();
 
         // Keep FindDialog position relative to MainForm which is cool
-        mainForm.Move += (s, e) => PositionDialogRelativeToMainForm();
-        mainForm.Resize += (s, e) => PositionDialogRelativeToMainForm();
+        _positionRelativeToMainFormHandler = (s, e) => PositionDialogRelativeToMainForm();
+        mainForm.Move += _positionRelativeToMainFormHandler;
+        mainForm.Resize += _positionRelativeToMainFormHandler;
     }
 
     private void PositionDialogRelativeToMainForm()
     {
+        if (IsDisposed || Disposing)
+            return;
+
         if (mainForm != null && !mainForm.IsDisposed)
         {
             Point mainFormPoint = mainForm.PointToScreen(new Point(0, 0));
@@ -53,14 +58,6 @@ public partial class FindDialogForm : Form
         base.OnLoad(e);
         FindTextBox.Focus();
         FindTextBox.SelectAll();
-        CenterToParent();
-    }
-
-    // Override shown event to ensure it starts centered
-    protected override void OnShown(EventArgs e)
-    {
-        base.OnShown(e);
-        CenterToParent();
     }
 
     private void FindTextBox_TextChanged(object sender, EventArgs e)
@@ -121,5 +118,17 @@ public partial class FindDialogForm : Form
     private void FindDialog_Cancel(object sender, EventArgs e)
     {
         this.Hide();
+    }
+
+    private void FindDialogForm_OnFormClosed(object sender, FormClosedEventArgs e)
+    {
+        base.OnFormClosed(e);
+
+        if (mainForm != null && _positionRelativeToMainFormHandler != null)
+        {
+            mainForm.Move -= _positionRelativeToMainFormHandler;
+            mainForm.Resize -= _positionRelativeToMainFormHandler;
+            _positionRelativeToMainFormHandler = null;
+        }
     }
 }

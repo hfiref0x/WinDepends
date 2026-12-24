@@ -1,12 +1,12 @@
 /*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       MAINFORM.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        01 Dec 2026
+*  DATE:        23 Dec 2026
 *  
 *  Codename:    VasilEk
 *
@@ -106,6 +106,13 @@ public partial class MainForm : Form
     private CancellationTokenSource? _openCts;
     private bool _closeRequested;
     private int _sessionRenderCounter;
+
+    //
+    // Cached fonts here.
+    //
+    private Font _appFont;
+    private Font _logBoldFont;
+    private Font _logLinkFont;
 
     /// <summary>
     /// Flag to let the others know when WinDepends application is shutting down.
@@ -407,6 +414,9 @@ public partial class MainForm : Form
             _symbolResolver.Dispose();
             _coreClient?.Dispose();
             CAssemblyRefAnalyzer.Cleanup();
+            _logBoldFont?.Dispose();
+            _logLinkFont?.Dispose();
+            _appFont?.Dispose();
             AppLogger.OnLogMessage -= AppLogger_OnLogMessage;
         }
     }
@@ -656,8 +666,12 @@ public partial class MainForm : Form
         LVExports.SmallImageList = CUtils.CreateImageList(Properties.Resources.FunctionIcons,
             CConsts.FunctionIconsWidth, CConsts.FunctionIconsHeight, Color.Magenta);
 
-        LVExports.Columns[_configuration.SortColumnExports].Text =
-            $"{CConsts.AscendSortMark} {LVExports.Columns[_configuration.SortColumnExports].Text}";
+        int sortColumnExports = _configuration.SortColumnExports;
+        if (sortColumnExports >= 0 && sortColumnExports < LVExports.Columns.Count)
+        {
+            LVExports.Columns[sortColumnExports].Text = 
+                $"{CConsts.AscendSortMark} {LVExports.Columns[sortColumnExports].Text}";
+        }
     }
 
     /// <summary>
@@ -828,6 +842,14 @@ public partial class MainForm : Form
             if (configForm.ShowDialog() == DialogResult.OK)
             {
                 _configuration = optConfig;
+
+                //
+                // Propagate user-defined search directories to the path resolver:
+                // the configuration object was deep-copied above, so the resolver
+                // statics must be repointed to the new lists.
+                //
+                CPathResolver.UserDirectoriesKM = _configuration.UserSearchOrderDirectoriesKM;
+                CPathResolver.UserDirectoriesUM = _configuration.UserSearchOrderDirectoriesUM;
 
                 //
                 // Re-display MRU list.
@@ -1261,7 +1283,7 @@ public partial class MainForm : Form
             //
             // Properties.
             //
-            ContextViewHighlightMatchingItem.Enabled = bMatchingItemEnabled;
+            ContextPropertiesItem.Enabled = bMatchingItemEnabled;
         }
         else
         {
@@ -1906,6 +1928,9 @@ public partial class MainForm : Form
         var current = this.Font;
         var newFont = new Font(current.FontFamily, _configuration.GuiFontSize, current.Style, GraphicsUnit.Point);
         this.Font = newFont;
+        var previousAppFont = _appFont;
+        _appFont = newFont;
+        previousAppFont?.Dispose();
 
         // Set zoom factor for richedit.
         reLog.ZoomFactor = _configuration.GuiFontSize / CConsts.DefaultGuiFontSize;

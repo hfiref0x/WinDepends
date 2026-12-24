@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       CCORECLIENT.MODULEQUERIES.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        23 May 2026
+*  DATE:        23 Dec 2026
 *  
 *  Module and server query routines for 
 *  Core Server communication class.
@@ -27,23 +27,31 @@ public partial class CCoreClient
     /// </summary>
     /// <param name="moduleName">The API Set contract name to resolve.</param>
     /// <param name="contextModule">The module context for resolution.</param>
+    /// <param name="expandedContract">
+    /// When the requested name was an unversioned API set stub, receives the full
+    /// versioned contract name the server expanded it otherwise null.
+    /// </param>
     /// <returns>The resolved module name, or the original name if resolution fails.</returns>
-    private string ResolveApiSetName(string moduleName, CModule contextModule)
+    private string ResolveApiSetName(string moduleName, CModule contextModule, out string expandedContract)
     {
+        expandedContract = null;
+
         // Try cache first
-        string resolvedName = CApiSetCacheManager.GetResolvedNameByApiSetName(moduleName);
-        if (resolvedName != null)
+        if (CApiSetCacheManager.TryGetResolvedApiSet(moduleName, out string resolvedName, out string cachedContract))
+        {
+            expandedContract = cachedContract;
             return resolvedName;
+        }
 
         // Cache miss - resolve via server request
         var resolvedInfo = (CCoreResolvedFileName)GetModuleInformationByType(
             ModuleInformationType.ApiSetName, contextModule, moduleName);
 
-        if (resolvedInfo != null)
+        if (resolvedInfo != null && !string.IsNullOrEmpty(resolvedInfo.Name))
         {
-            resolvedName = resolvedInfo.Name;
-            CApiSetCacheManager.AddApiSet(moduleName, resolvedName);
-            return resolvedName;
+            CApiSetCacheManager.AddApiSet(moduleName, resolvedInfo.Name, resolvedInfo.ContractName);
+            expandedContract = resolvedInfo.ContractName;
+            return resolvedInfo.Name;
         }
 
         return moduleName;
@@ -57,7 +65,7 @@ public partial class CCoreClient
     /// <returns>A <see cref="ModuleOpenStatus"/> indicating the result of the operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when module is null.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the client has been disposed.</exception>
-    public ModuleOpenStatus OpenModule(ref CModule module, CFileOpenSettings settings)
+    public ModuleOpenStatus OpenModule(CModule module, CFileOpenSettings settings)
     {
         ArgumentNullException.ThrowIfNull(module);
         ThrowIfDisposed();

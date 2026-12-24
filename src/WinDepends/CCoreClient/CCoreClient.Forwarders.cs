@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       CCORECLIENT.FORWARDERS.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        14 Jul 2026
+*  DATE:        24 Dec 2026
 *  
 *  Forwarded export resolution and validation routines for  
 *  Core Server communication class.
@@ -145,7 +145,8 @@ public partial class CCoreClient
             while (i < rest.Length && char.IsDigit(rest[i]))
             {
                 value = value * 10 + (uint)(rest[i] - '0');
-                if (value > CConsts.OrdinalNotPresent) break;
+                if (value > CConsts.OrdinalNotPresent)
+                    return false; // Overflow: reject the malformed forwarder instead of truncating.
                 i++;
             }
             if (i == 1)
@@ -191,7 +192,7 @@ public partial class CCoreClient
             // Expand forwarders for this module once
             if (!m.ForwardersExpanded && m.ForwarderEntries.Count > 0)
             {
-                ExpandForwardersForModule(m, searchOrderUM, searchOrderKM, parentImportsHashTable, null);
+                ExpandForwardersForModule(m, searchOrderUM, searchOrderKM, parentImportsHashTable);
                 m.ForwardersExpanded = true;
             }
 
@@ -335,35 +336,22 @@ public partial class CCoreClient
 
     /// <summary>
     /// Expands forwarders for a specific module, creating synthetic dependency nodes as needed.
-    /// Uses a chain tracking mechanism to detect and prevent circular forwarding.
     /// </summary>
+    /// <remarks>
+    /// Cycle protection is provided by the caller (<see cref="ExpandAllForwarderModules"/>)
+    /// through its visited set and the per-module <c>ForwardersExpanded</c> flag.
+    /// </remarks>
     /// <param name="module">The module to process.</param>
     /// <param name="searchOrderUM">User-mode search order list.</param>
     /// <param name="searchOrderKM">Kernel-mode search order list.</param>
     /// <param name="parentImportsHashTable">Hash table for tracking parent imports.</param>
-    /// <param name="forwardingChain">Set of modules in current forwarding chain to detect cycles.</param>
     public void ExpandForwardersForModule(CModule module,
                                         List<SearchOrderType> searchOrderUM,
                                         List<SearchOrderType> searchOrderKM,
-                                        Dictionary<int, FunctionHashObject> parentImportsHashTable,
-                                        HashSet<string> forwardingChain = null)
+                                        Dictionary<int, FunctionHashObject> parentImportsHashTable)
     {
         if (module?.ForwarderEntries == null || module.ForwarderEntries.Count == 0)
             return;
-
-        // Initialize tracking set for first call in chain
-        bool isRootCall = forwardingChain == null;
-        forwardingChain ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        // Track this module to detect cycles
-        string moduleKey = Path.GetFileName(module.FileName).ToLowerInvariant();
-        if (!isRootCall && !forwardingChain.Add(moduleKey))
-        {
-            string cyclePath = string.Join(" → ", forwardingChain) + " → " + moduleKey;
-            _addLogMessage($"Circular forwarding detected: {cyclePath}",
-                LogMessageType.ErrorOrWarning);
-            return;
-        }
 
         var groups = module.ForwarderEntries
                            .Where(f => f.TargetModuleName != null)
@@ -373,23 +361,29 @@ public partial class CCoreClient
         {
             string rawTarget = g.Key;
 
-            // Skip if we've detected this as part of a cycle
-            string targetKey = Path.GetFileName(rawTarget).ToLowerInvariant();
-            if (forwardingChain.Contains(targetKey))
+            bool isApiSetContract = CUtils.IsModuleNameApiSetContract(rawTarget);
+
+            string canonicalName = rawTarget;
+            if (isApiSetContract)
             {
-                _addLogMessage($"Skipping circular forward from {moduleKey} to {targetKey}",
-                    LogMessageType.ErrorOrWarning);
-                continue;
+                canonicalName = ResolveApiSetName(rawTarget, module, out string expandedContract);
+                if (!string.IsNullOrEmpty(expandedContract))
+                {
+                    // The forwarder referenced an unversioned API set stub,
+                    // report the versioned contract it was expanded against.
+                    _addLogMessage($"Apiset stub \"{rawTarget}\" (forwarder target of \"{Path.GetFileName(module.FileName)}\") was expanded to versioned contract \"{expandedContract}\".",
+                        LogMessageType.Information, null, true, true, module, null);
+                }
             }
 
-            bool isApiSetContract = CUtils.IsModuleNameApiSetContract(rawTarget);
-            string canonicalName = isApiSetContract ? ResolveApiSetName(rawTarget, module) : rawTarget;
             string finalTargetName = ResolveForwarderTargetModuleName(
                 canonicalName, module, searchOrderUM, searchOrderKM, out SearchOrderType resolvedBy);
 
             // Create the synthetic forward node
             var forwardNode = CreateOrGetForwardNode(
                 module, rawTarget, canonicalName, finalTargetName, resolvedBy, isApiSetContract);
+
+
 
             // If this returned an existing real module, skip processing this group
             if (!forwardNode.IsForward)
@@ -446,12 +440,6 @@ public partial class CCoreClient
 
                 module.OtherErrorsPresent = true;
             }
-        }
-
-        // Remove this module from chain when done with this branch
-        if (!isRootCall)
-        {
-            forwardingChain.Remove(moduleKey);
         }
     }
 }

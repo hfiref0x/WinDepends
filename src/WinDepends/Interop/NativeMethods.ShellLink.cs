@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2025
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       NATIVEMETHODS.SHELLLINK.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *  
-*  DATE:        04 Jun 2025
+*  DATE:        24 Dec 2026
 *
 *  Win32 API P/Invoke for IShellLink COM interface.
 *
@@ -139,7 +139,7 @@ static partial class NativeMethods
 
         Int32 SaveCompleted([In, MarshalAs(UnmanagedType.LPWStr)] string pszFileName);
 
-        Int32 GetCurFile([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder ppszFileName);
+        Int32 GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string ppszFileName);
     }
 
     /// <summary>

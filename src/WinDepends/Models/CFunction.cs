@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CFUNCTION.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        28 May 2026
+*  DATE:        26 Dec 2026
 *  
 *  Implementation of CFunction and CFunctionComparer classes.
 *
@@ -109,36 +109,40 @@ public enum FunctionKind : ushort
 }
 
 /// <summary>
-/// Represents a unique identifier for a function across modules.
+/// Represents a unique identifier for an imported function across modules.
 /// </summary>
 /// <remarks>
-/// This structure combines a function name, its ordinal, and the name of the library
-/// it's imported from to create a unique identifier for tracking function usage across modules.
+/// This structure combines the file path of the module containing the import,
+/// the function name, and the ordinal to create a unique identifier for
+/// tracking function usage across modules.
 /// </remarks>
-public struct FunctionHashObject(string functionName, string importLibrary, UInt32 ordinal)
+public struct FunctionHashObject(string moduleFilePath, string functionName, UInt32 ordinal)
 {
-    public string FunctionName { get; set; } = functionName;
+    public string ModuleFilePath { get; set; } = moduleFilePath;
     public UInt32 FunctionOrdinal { get; set; } = ordinal;
-    public string ImportLibrary { get; set; } = importLibrary;
+    public string FunctionName { get; set; } = functionName;
 
     /// <summary>
-    /// Generates a unique hash key for this function based on its name, library, and ordinal.
+    /// Generates a unique hash key for this function based on its module path,
+    /// name, and ordinal.
     /// </summary>
     /// <returns>
     /// An integer hash code that uniquely identifies this function.
     /// </returns>
     /// <remarks>
-    /// The hash code is used as a key in dictionaries to efficiently track functions across modules.
-    /// It combines the hash codes of the function name, import library (case-insensitive),
-    /// and ordinal (if specified) to create a unique value.
+    /// The hash code is used as a key in dictionaries to efficiently track
+    /// functions across modules. It combines the hash codes of the module file
+    /// path (case-insensitive, matching how module paths are compared across
+    /// the application), the function name (case-sensitive), and the ordinal
+    /// (if specified) to create a unique value.
     /// </remarks>
     public readonly int GenerateUniqueKey()
     {
         unchecked
         {
             int hash = 17;
+            hash = hash * 23 + (ModuleFilePath?.GetHashCode(StringComparison.OrdinalIgnoreCase) ?? 0);
             hash = hash * 23 + (FunctionName?.GetHashCode() ?? 0);
-            hash = hash * 23 + (ImportLibrary?.GetHashCode(StringComparison.OrdinalIgnoreCase) ?? 0);
 
             if (FunctionOrdinal != CConsts.OrdinalNotPresent)
             {
@@ -318,7 +322,7 @@ public class CFunction
         {
             return false;
         }
-        return list.Exists(item => item.RawName.Equals(RawName, StringComparison.Ordinal));
+        return list.Exists(item => string.Equals(item.RawName, RawName, StringComparison.Ordinal));
     }
 
     /// <summary>

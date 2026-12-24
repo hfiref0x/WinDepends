@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       SYSINFODIALOGFORM.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        02 May 2026
+*  DATE:        24 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
@@ -32,8 +32,13 @@ public partial class SysInfoDialogForm : Form
 
     private void ShowSystemInformation()
     {
-        // 1. Set Font first so metrics are available if needed later
-        richTextBox1.Font = new Font(richTextBox1.Font.FontFamily, fSize);
+        // 1. Set Font first so metrics are available if needed later.
+        // Reuse the existing font when the requested size already matches,
+        // so refreshing does not allocate a new Font every time.
+        if (Math.Abs(richTextBox1.Font.SizeInPoints - fSize) > 0.001f)
+        {
+            richTextBox1.Font = new Font(richTextBox1.Font.FontFamily, fSize);
+        }
 
         // 2. Calculate Tab Stop dynamically based on font size
         int dynamicTabStop = (int)(fSize * 18);

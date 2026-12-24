@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       MAINFORM.LOGGING.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        03 Nov 2026
+*  DATE:        23 Nov 2026
 *  
 *  Log view rendering, interaction, and search routines for main form.
 *
@@ -138,7 +138,7 @@ public partial class MainForm
             richTextBox.SelectionColor = outputColor;
 
             var baseFont = richTextBox.Font;
-            richTextBox.SelectionFont = boldText ? new Font(baseFont, FontStyle.Bold) : baseFont;
+            richTextBox.SelectionFont = boldText ? GetLogBoldFont(baseFont) : baseFont;
 
             richTextBox.SelectedText = e.Message + Environment.NewLine;
 
@@ -164,10 +164,7 @@ public partial class MainForm
                     // Apply ONLY underline to the module name, preserving the color
                     richTextBox.Select(linkStart, linkLength);
                     Font currentFont = richTextBox.SelectionFont ?? baseFont;
-                    richTextBox.SelectionFont = new Font(
-                        currentFont.FontFamily,
-                        currentFont.Size,
-                        currentFont.Style | FontStyle.Underline);
+                    richTextBox.SelectionFont = GetLogLinkFont(currentFont);
                     richTextBox.SelectionColor = outputColor;
 
                     // Store the link information
@@ -188,6 +185,41 @@ public partial class MainForm
             richTextBox.ScrollToCaret();
             richTextBox.ResumeLayout();
         }
+    }
+
+    /// <summary>
+    /// Returns a cached bold variant of the given base font, recreating it when the base font family or size changes.
+    /// </summary>
+    private Font GetLogBoldFont(Font baseFont)
+    {
+        if (_logBoldFont == null ||
+            !_logBoldFont.FontFamily.Name.Equals(baseFont.FontFamily.Name, StringComparison.Ordinal) ||
+            Math.Abs(_logBoldFont.SizeInPoints - baseFont.SizeInPoints) > 0.01f)
+        {
+            _logBoldFont?.Dispose();
+            _logBoldFont = new Font(baseFont, FontStyle.Bold);
+        }
+
+        return _logBoldFont;
+    }
+
+    /// <summary>
+    /// Returns a cached underlined variant of the given font, recreating it when the source font family, size or style changes.
+    /// </summary>
+    private Font GetLogLinkFont(Font sourceFont)
+    {
+        FontStyle linkStyle = sourceFont.Style | FontStyle.Underline;
+
+        if (_logLinkFont == null ||
+            _logLinkFont.Style != linkStyle ||
+            !_logLinkFont.FontFamily.Name.Equals(sourceFont.FontFamily.Name, StringComparison.Ordinal) ||
+            Math.Abs(_logLinkFont.SizeInPoints - sourceFont.SizeInPoints) > 0.01f)
+        {
+            _logLinkFont?.Dispose();
+            _logLinkFont = new Font(sourceFont.FontFamily, sourceFont.Size, linkStyle, sourceFont.Unit);
+        }
+
+        return _logLinkFont;
     }
 
     private void RichEditLog_ClearLog()
@@ -219,6 +251,12 @@ public partial class MainForm
     private void RichEditLog_MouseClick(object sender, MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left)
+            return;
+
+        // Do not navigate while a session is being populated: the module tree
+        // is inside BeginUpdate at this point and the Application.DoEvents()
+        // calls dispatched during population can deliver this click reentrantly.
+        if (_openInputFileInProgress)
             return;
 
         int charIndex = reLog.GetCharIndexFromPosition(new Point(e.X, e.Y));
@@ -337,6 +375,12 @@ public partial class MainForm
     /// <summary>
     /// Performs search in chunks for very large logs to maintain UI responsiveness
     /// </summary>
+    /// <remarks>
+    /// <see cref="RichTextBox.Find"/> takes the search range as a start and an
+    /// end position; earlier revisions passed a chunk length instead, which
+    /// produced wrong search ranges (and ArgumentOutOfRangeException once the
+    /// computed end went below the start) for logs larger than 500KB.
+    /// </remarks>
     private int FindMyTextChunked(string searchText, int startIndex, RichTextBoxFinds options)
     {
         reLog.SuspendLayout();
@@ -359,7 +403,7 @@ public partial class MainForm
                 chunkEnd = startIndex;
             }
 
-            int result = reLog.Find(searchText, chunkStart, chunkEnd - chunkStart, options);
+            int result = reLog.Find(searchText, chunkStart, chunkEnd, options);
 
             if (result != -1)
                 return result;
@@ -369,7 +413,7 @@ public partial class MainForm
                 for (int pos = chunkEnd; pos < reLog.TextLength; pos += ChunkSize)
                 {
                     int end = Math.Min(pos + ChunkSize, reLog.TextLength);
-                    result = reLog.Find(searchText, pos, end - pos, options);
+                    result = reLog.Find(searchText, pos, end, options);
 
                     if (result != -1)
                         return result;
@@ -378,7 +422,7 @@ public partial class MainForm
                 for (int pos = 0; pos < startIndex; pos += ChunkSize)
                 {
                     int end = Math.Min(pos + ChunkSize, startIndex);
-                    result = reLog.Find(searchText, pos, end - pos, options);
+                    result = reLog.Find(searchText, pos, end, options);
 
                     if (result != -1)
                         return result;
@@ -390,7 +434,7 @@ public partial class MainForm
                 {
                     int start = pos;
                     int length = Math.Min(ChunkSize, pos);
-                    result = reLog.Find(searchText, start - length, length, options);
+                    result = reLog.Find(searchText, start - length, start, options);
 
                     if (result != -1)
                         return result;
@@ -402,7 +446,7 @@ public partial class MainForm
                 {
                     int start = pos;
                     int length = Math.Min(ChunkSize, pos - startIndex);
-                    result = reLog.Find(searchText, start - length, length, options);
+                    result = reLog.Find(searchText, start - length, start, options);
 
                     if (result != -1)
                         return result;

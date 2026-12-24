@@ -121,6 +121,7 @@
             StartPosition = FormStartPosition.CenterParent;
             Text = "Find";
             FormClosing += FindDialogForm_Closing;
+            FormClosed += FindDialogForm_OnFormClosed;
             Load += FindDialogForm_Load;
             KeyDown += FindDialogForm_KeyDown;
             ResumeLayout(false);

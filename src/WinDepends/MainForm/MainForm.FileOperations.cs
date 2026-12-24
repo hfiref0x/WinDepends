@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       MAINFORM.FILEOPERATIONS.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        03 Nov 2026
+*  DATE:        23 Dec 2026
 *  
 *  File and session open/save routines for main form.
 *
@@ -398,7 +398,19 @@ public partial class MainForm
     /// </summary>
     /// <param name="saveAs">Works as Save or SaveAs depending on this flag.</param>
     /// <param name="useCompression">If true then enabled compression for saved file.</param>
-    private void SaveSessionObjectToFile(bool saveAs, bool useCompression = true)
+    /// <remarks>
+    /// <para>
+    /// The session state identity is updated only after the save dialog has
+    /// been confirmed and the data has been written, so cancelling Save As
+    /// does not destroy the saved-state identity of a loaded session.
+    /// </para>
+    /// <para>
+    /// Serialization and compression run on a worker thread so the UI stays
+    /// responsive; the user interface is disabled for the duration of the
+    /// save to prevent re-entrancy.
+    /// </para>
+    /// </remarks>
+    private async void SaveSessionObjectToFile(bool saveAs, bool useCompression = true)
     {
         string fileName;
         bool jsonOutput = false;
@@ -408,15 +420,14 @@ public partial class MainForm
             return;
         }
 
-        // We want new filename for our session view.
-        if (saveAs)
-        {
-            _depends.IsSavedSessionView = false;
-            _depends.SessionFileName = string.Empty;
-        }
+        bool isSavedSessionView = _depends.IsSavedSessionView;
+        string currentSessionFileName = _depends.SessionFileName;
 
-        // This is new session.
-        if (!_depends.IsSavedSessionView && string.IsNullOrEmpty(_depends.SessionFileName))
+        // We want a new filename when saving as, or when the session has none yet.
+        bool needsNewFileName = saveAs ||
+            (!isSavedSessionView && string.IsNullOrEmpty(currentSessionFileName));
+
+        if (needsNewFileName)
         {
             if (SaveFileDialog1.ShowDialog() != DialogResult.OK)
             {
@@ -438,58 +449,74 @@ public partial class MainForm
                     CUtils.CollectSystemInformation(_depends.SystemInformation);
                 }
 
-                _depends.IsSavedSessionView = true;
-                _depends.SessionFileName = fileName;
+                isSavedSessionView = true;
+                currentSessionFileName = fileName;
             }
         }
         else
         {
             // This is loaded session, just save as is.
-            fileName = _depends.SessionFileName;
+            fileName = currentSessionFileName;
         }
+
+        SetOpenInputUiEnabled(false);
 
         bool bSaved = false;
 
         try
         {
-            if (useCompression)
+            string targetFileName = fileName;
+            bool compress = useCompression;
+
+            bSaved = await Task.Run(() => compress
+                ? CUtils.SavePackedObjectToFile(targetFileName, _depends, typeof(CDepends), UpdateOperationStatus)
+                : CUtils.SaveObjectToFilePlainText(targetFileName, _depends, typeof(CDepends)));
+
+            if (IsDisposed || _shutdownInProgress)
             {
-                bSaved = CUtils.SavePackedObjectToFile(fileName, _depends, typeof(CDepends), UpdateOperationStatus);
+                return;
             }
-            else
+
+            if (bSaved && !jsonOutput)
             {
-                bSaved = CUtils.SaveObjectToFilePlainText(fileName, _depends, typeof(CDepends));
+                // Update the saved-state identity only after a successful save.
+                _depends.IsSavedSessionView = isSavedSessionView;
+                _depends.SessionFileName = fileName;
             }
         }
         catch (Exception ex)
         {
-            if (!jsonOutput)
+            if (!IsDisposed && !_shutdownInProgress)
             {
-                _depends.IsSavedSessionView = false;
-                _depends.SessionFileName = string.Empty;
+                string exceptionMessage;
+
+                if (ex.InnerException != null)
+                {
+                    exceptionMessage = ex.InnerException.Message;
+                }
+                else
+                {
+                    exceptionMessage = ex.Message;
+                }
+
+                AppLogger.LogExt($"Error: Session file \"{fileName}\" could not be saved because \"" +
+                    $"{exceptionMessage}\"", LogMessageType.ErrorOrWarning);
+            }
+        }
+        finally
+        {
+            if (!IsDisposed && !_shutdownInProgress)
+            {
+                SetOpenInputUiEnabled(true);
             }
 
-            string exceptionMessage;
-
-            if (ex.InnerException != null)
-            {
-                exceptionMessage = ex.InnerException.Message;
-            }
-            else
-            {
-                exceptionMessage = ex.Message;
-            }
-
-            AppLogger.LogExt($"Error: Session file \"{fileName}\" could not be saved because \"" +
-                $"{exceptionMessage}\"", LogMessageType.ErrorOrWarning);
+            UpdateOperationStatus(string.Empty);
         }
 
-        if (bSaved)
+        if (bSaved && !IsDisposed && !_shutdownInProgress)
         {
             AppLogger.Log($"File \"{fileName}\" has been saved.", LogMessageType.System);
         }
-
-        UpdateOperationStatus(string.Empty);
     }
 
     private void MainMenuSave_Click(object sender, EventArgs e)

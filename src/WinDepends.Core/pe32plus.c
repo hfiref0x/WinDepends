@@ -984,7 +984,6 @@ static void process_thunks64(
     for (i = 0; i < maxCount; ++i, ++thunk)
     {
         if (has_bound_imports) {
-            fbound = *bound_table;
             if (valid_image_range((ULONG_PTR)bound_table, sizeof(ULONG64),
                 (ULONG_PTR)module, (DWORD)image_size)) 
             {
@@ -1088,7 +1087,6 @@ static void process_thunks32(
             {
                 fbound = *bound_table;
             }
-            fbound = *bound_table;
             bound_table++;
         }
         else {

@@ -18,8 +18,6 @@
 *******************************************************************************/
 using System.Reflection.PortableExecutable;
 using System.Runtime.Serialization;
-using WinDepends;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace WinDepends;
 

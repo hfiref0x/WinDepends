@@ -20,7 +20,7 @@ public static class CConsts
 {
     public const string ProgramName = "Windows Dependencies";
     public const string ShortProgramName = "WinDepends";
-    public const string CopyrightString = "© 2024 - 2026 WinDepends Project Authors";
+    public const string CopyrightString = "© 2024 - 2027 WinDepends Project Authors";
     public const string NotAvailableMsg = "N/A";
     public const string NotBoundMsg = "Not bound";
     public const string NoneMsg = "None";

@@ -3,7 +3,7 @@
 *
 *  Created on: Aug 04, 2024
 *
-*  Modified on: Nov 08, 2026
+*  Modified on: Dec 23, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -730,18 +730,24 @@ _Success_(return != NULL)
 LPWSTR resolve_apiset_name(
     _In_ LPCWSTR apiset_name,
     _In_opt_ LPCWSTR parent_name,
-    _Out_ SIZE_T * name_length
+    _Out_ SIZE_T * name_length,
+    _Out_opt_ LPWSTR * resolved_contract_name,
+    _Out_opt_ SIZE_T * resolved_contract_length
 )
 {
     NTSTATUS Status = STATUS_NOT_FOUND;
     PAPI_SET_NAMESPACE ApiSetNamespace;
-    UNICODE_STRING Name, ParentName, ResolvedName;
-    LPWSTR ResolvedNameBuffer;
-    SIZE_T NameBufferSize;
+    UNICODE_STRING Name, ParentName, ResolvedName, ContractName;
+    LPWSTR ResolvedNameBuffer, ContractNameBuffer;
+    SIZE_T NameBufferSize, ContractBufferSize;
 
     __try {
 
         *name_length = 0;
+        if (resolved_contract_name)
+            *resolved_contract_name = NULL;
+        if (resolved_contract_length)
+            *resolved_contract_length = 0;
 
         if (gsup.Initialized == FALSE) {
             return NULL;
@@ -754,6 +760,7 @@ LPWSTR resolve_apiset_name(
 
         ApiSetNamespace = (PAPI_SET_NAMESPACE)gsup.ApiSetMap;
         RtlInitEmptyUnicodeString(&ResolvedName, NULL, 0);
+        RtlInitEmptyUnicodeString(&ContractName, NULL, 0);
 
         switch (ApiSetNamespace->Version) {
 
@@ -773,6 +780,19 @@ LPWSTR resolve_apiset_name(
             break;
         }
 
+        if (!NT_SUCCESS(Status) && ApiSetNamespace->Version == API_SET_SCHEMA_VERSION_V6) {
+
+            //
+            // Unversioned api set stem: match it against the schema and expand
+            // to the full versioned contract, then resolve that contract host.
+            //
+            Status = ApiSetpExpandApiSetStemV6(ApiSetNamespace,
+                &Name,
+                (parent_name != NULL) ? &ParentName : NULL,
+                &ContractName,
+                &ResolvedName);
+        }
+
         if (NT_SUCCESS(Status) && ResolvedName.Length) {
 
             NameBufferSize = ResolvedName.Length + sizeof(UNICODE_NULL);
@@ -785,6 +805,33 @@ LPWSTR resolve_apiset_name(
                     ResolvedName.Length))
                 {
                     *name_length = ResolvedName.Length;
+
+                    if (resolved_contract_name &&
+                        ContractName.Length)
+                    {
+                        ContractBufferSize = ContractName.Length + sizeof(UNICODE_NULL);
+                        ContractNameBuffer = (LPWSTR)heap_calloc(NULL, ContractBufferSize);
+                        if (ContractNameBuffer) {
+
+                            if (S_OK == StringCbCopyN(ContractNameBuffer,
+                                ContractBufferSize,
+                                ContractName.Buffer,
+                                ContractName.Length))
+                            {
+                                *resolved_contract_name = ContractNameBuffer;
+                                if (resolved_contract_length)
+                                    *resolved_contract_length = ContractName.Length;
+                                return ResolvedNameBuffer;
+                            }
+
+                            heap_free(NULL, ContractNameBuffer);
+                        }
+
+                        //
+                        // Contract allocation failed; the host name is still valid.
+                        //
+                    }
+
                     return ResolvedNameBuffer;
                 }
                 else {
@@ -802,6 +849,7 @@ LPWSTR resolve_apiset_name(
 
     return NULL;
 }
+
 
 /*
 * get_manifest_base64

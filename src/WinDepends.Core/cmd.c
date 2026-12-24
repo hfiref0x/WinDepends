@@ -19,19 +19,19 @@ typedef struct {
 
 // Command line array sorted for binary search.
 static const cmd_entry cmds[] = {
-    {L"apisetmapsrc",   ce_apisetmapsrc },
-    {L"apisetnsinfo",   ce_apisetnsinfo },
-    {L"apisetresolve",  ce_apisetresolve },
-    {L"callstats",      ce_callstats },
-    {L"close",          ce_close },
-    {L"datadirs",       ce_datadirs },
-    {L"exit",           ce_exit },
-    {L"exports",        ce_exports },
-    {L"headers",        ce_headers },
-    {L"imports",        ce_imports },
-    {L"knowndlls",      ce_knowndlls },
-    {L"open",           ce_open },
-    {L"shutdown",       ce_shutdown }
+    { L"apisetmapsrc",   ce_apisetmapsrc },
+    { L"apisetnsinfo",   ce_apisetnsinfo },
+    { L"apisetresolve",  ce_apisetresolve },
+    { L"callstats",      ce_callstats },
+    { L"close",          ce_close },
+    { L"datadirs",       ce_datadirs },
+    { L"exit",           ce_exit },
+    { L"exports",        ce_exports },
+    { L"headers",        ce_headers },
+    { L"imports",        ce_imports },
+    { L"knowndlls",      ce_knowndlls },
+    { L"open",           ce_open },
+    { L"shutdown",       ce_shutdown }
 };
 
 /*
@@ -492,26 +492,53 @@ void cmd_resolve_apiset_name(
     _In_ pmodule_ctx context
 )
 {
-    LPWSTR resolved_name = NULL;
+    LPWSTR resolved_name = NULL, resolved_contract = NULL;
     PWCH buffer;
-    SIZE_T name_length = 0, sz;
+    SIZE_T name_length = 0, contract_length = 0, sz;
 
-    resolved_name = resolve_apiset_name(api_set_name, NULL, &name_length);
+    resolved_name = resolve_apiset_name(api_set_name,
+        NULL,
+        &name_length,
+        &resolved_contract,
+        &contract_length);
+
     if (resolved_name && name_length) {
 
         sz = (MAX_PATH * sizeof(WCHAR)) + name_length + sizeof(UNICODE_NULL);
+        if (resolved_contract && contract_length) {
+            sz += (MAX_PATH * sizeof(WCHAR)) + contract_length + 64;
+        }
         buffer = (PWCH)heap_calloc(NULL, sz);
         if (buffer) {
-            if (SUCCEEDED(StringCchPrintf(
-                buffer, sz / sizeof(WCHAR), 
-                L"%ws{\"path\":\"%ws\"}\r\n", 
-                WDEP_STATUS_OK, resolved_name)))
-            {
-                sendstring_plaintext(s, buffer, context);
+            if (resolved_contract && contract_length) {
+
+                //
+                // The name was an unversioned api set stem, report the full
+                // versioned contract it was expanded to alongside the host.
+                //
+                if (SUCCEEDED(StringCchPrintf(
+                    buffer, sz / sizeof(WCHAR),
+                    L"%ws{\"path\":\"%ws\",\"contract\":\"%ws\"}\r\n",
+                    WDEP_STATUS_OK, resolved_name, resolved_contract)))
+                {
+                    sendstring_plaintext(s, buffer, context);
+                }
+            }
+            else {
+                if (SUCCEEDED(StringCchPrintf(
+                    buffer, sz / sizeof(WCHAR),
+                    L"%ws{\"path\":\"%ws\"}\r\n",
+                    WDEP_STATUS_OK, resolved_name)))
+                {
+                    sendstring_plaintext(s, buffer, context);
+                }
             }
             heap_free(NULL, buffer);
         }
         heap_free(NULL, resolved_name);
+        if (resolved_contract) {
+            heap_free(NULL, resolved_contract);
+        }
     }
     else {
         sendstring_plaintext_no_track(s, WDEP_STATUS_500);
@@ -524,7 +551,7 @@ void cmd_resolve_apiset_name(
 * Purpose:
 *
 * Closes currently opened module and frees associated context.
-* 
+*
 */
 void cmd_close(
     _In_ pmodule_ctx context

@@ -18,8 +18,6 @@
 *
 *******************************************************************************/
 
-using System.Diagnostics;
-
 namespace WinDepends;
 
 public partial class CCoreClient
@@ -365,16 +363,27 @@ public partial class CCoreClient
 
             bool isApiSetContract = CUtils.IsModuleNameApiSetContract(rawTarget);
 
-            if (rawTarget.StartsWith("api-ms-win-core-url-l1"))
-                Debug.Print($"ExpandForwardersForModule: {rawTarget}");
+            string canonicalName = rawTarget;
+            if (isApiSetContract)
+            {
+                canonicalName = ResolveApiSetName(rawTarget, module, out string expandedContract);
+                if (!string.IsNullOrEmpty(expandedContract))
+                {
+                    // The forwarder referenced an unversioned API set stub,
+                    // report the versioned contract it was expanded against.
+                    _addLogMessage($"Apiset stub \"{rawTarget}\" (forwarder target of \"{Path.GetFileName(module.FileName)}\") was expanded to versioned contract \"{expandedContract}\".",
+                        LogMessageType.Information, null, true, true, module, null);
+                }
+            }
 
-            string canonicalName = isApiSetContract ? ResolveApiSetName(rawTarget, module) : rawTarget;
             string finalTargetName = ResolveForwarderTargetModuleName(
                 canonicalName, module, searchOrderUM, searchOrderKM, out SearchOrderType resolvedBy);
 
             // Create the synthetic forward node
             var forwardNode = CreateOrGetForwardNode(
                 module, rawTarget, canonicalName, finalTargetName, resolvedBy, isApiSetContract);
+
+
 
             // If this returned an existing real module, skip processing this group
             if (!forwardNode.IsForward)

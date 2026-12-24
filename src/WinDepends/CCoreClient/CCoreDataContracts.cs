@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2025
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CCOREDATACONTRACTS.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        14 Aug 2025
+*  DATE:        24 Dec 2026
 *  
 *  Core Server reply structures (JSON serialized).
 *
@@ -37,7 +37,6 @@ public class CCoreException
     [DataMember(Name = "location")]
     public UInt32 Location { get; set; }
 }
-
 
 /// <summary>
 /// Represents a PE data directory entry.
@@ -87,6 +86,15 @@ public class CCoreResolvedFileName
     /// </summary>
     [DataMember(Name = "path")]
     public string Name { get; set; }
+
+    /// <summary>
+    /// The full versioned contract name when the requested name was an
+    /// unversioned API set stub that the server expanded against the schema
+    /// (e.g. "api-ms-win-core-url-l1" expanded to "api-ms-win-core-url-l1-1-0").
+    /// Null when the name was resolved directly without expansion.
+    /// </summary>
+    [DataMember(Name = "contract", EmitDefaultValue = false)]
+    public string ContractName { get; set; }
 }
 
 /// <summary>

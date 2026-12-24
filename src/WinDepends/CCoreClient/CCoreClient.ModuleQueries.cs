@@ -18,8 +18,6 @@
 *
 *******************************************************************************/
 
-using System.Diagnostics;
-
 namespace WinDepends;
 
 public partial class CCoreClient
@@ -29,23 +27,31 @@ public partial class CCoreClient
     /// </summary>
     /// <param name="moduleName">The API Set contract name to resolve.</param>
     /// <param name="contextModule">The module context for resolution.</param>
+    /// <param name="expandedContract">
+    /// When the requested name was an unversioned API set stub, receives the full
+    /// versioned contract name the server expanded it otherwise null.
+    /// </param>
     /// <returns>The resolved module name, or the original name if resolution fails.</returns>
-    private string ResolveApiSetName(string moduleName, CModule contextModule)
+    private string ResolveApiSetName(string moduleName, CModule contextModule, out string expandedContract)
     {
+        expandedContract = null;
+
         // Try cache first
-        string resolvedName = CApiSetCacheManager.GetResolvedNameByApiSetName(moduleName);
-        if (resolvedName != null)
+        if (CApiSetCacheManager.TryGetResolvedApiSet(moduleName, out string resolvedName, out string cachedContract))
+        {
+            expandedContract = cachedContract;
             return resolvedName;
+        }
 
         // Cache miss - resolve via server request
         var resolvedInfo = (CCoreResolvedFileName)GetModuleInformationByType(
             ModuleInformationType.ApiSetName, contextModule, moduleName);
 
-        if (resolvedInfo != null)
+        if (resolvedInfo != null && !string.IsNullOrEmpty(resolvedInfo.Name))
         {
-            resolvedName = resolvedInfo.Name;
-            CApiSetCacheManager.AddApiSet(moduleName, resolvedName);
-            return resolvedName;
+            CApiSetCacheManager.AddApiSet(moduleName, resolvedInfo.Name, resolvedInfo.ContractName);
+            expandedContract = resolvedInfo.ContractName;
+            return resolvedInfo.Name;
         }
 
         return moduleName;

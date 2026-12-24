@@ -18,8 +18,6 @@
 *
 *******************************************************************************/
 
-using System.Diagnostics;
-
 namespace WinDepends;
 
 public partial class CCoreClient
@@ -140,7 +138,15 @@ public partial class CCoreClient
         bool isApiSetContract = CUtils.IsModuleNameApiSetContract(moduleName);
         if (isApiSetContract)
         {
-            moduleName = ResolveApiSetName(moduleName, parentModule);
+            string requestedApiSetName = moduleName;
+            moduleName = ResolveApiSetName(moduleName, parentModule, out string expandedContract);
+            if (!string.IsNullOrEmpty(expandedContract))
+            {
+                // The import table referenced an unversioned API set stub,
+                // report the versioned contract it was expanded against.
+                _addLogMessage($"Apiset stub \"{requestedApiSetName}\" was expanded to versioned contract \"{expandedContract}\".",
+                    LogMessageType.Information);
+            }
         }
 
         // Resolve module path.

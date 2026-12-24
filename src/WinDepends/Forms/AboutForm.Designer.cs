@@ -105,7 +105,7 @@
             AboutCopyrightLabel.Name = "AboutCopyrightLabel";
             AboutCopyrightLabel.Size = new Size(141, 15);
             AboutCopyrightLabel.TabIndex = 3;
-            AboutCopyrightLabel.Text = "Copyright (C) 2024 - 2026";
+            AboutCopyrightLabel.Text = "Copyright (C) 2024 - 2027";
             // 
             // pictureBox2
             // 

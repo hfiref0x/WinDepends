@@ -23,27 +23,31 @@ static class CApiSetCacheManager
     private struct ApiSetItem
     {
         public string ResolvedName;
+        public string ContractName;
     }
 
     static readonly ConcurrentDictionary<string, ApiSetItem> apiSetCache = new(StringComparer.OrdinalIgnoreCase);
 
-    public static void AddApiSet(string apiSetName, string resolvedName)
+    public static void AddApiSet(string apiSetName, string resolvedName, string contractName = null)
     {
-        var item = new ApiSetItem { ResolvedName = resolvedName };
+        var item = new ApiSetItem { ResolvedName = resolvedName, ContractName = contractName };
         apiSetCache.AddOrUpdate(apiSetName, item, (key, oldValue) => item);
     }
 
-    public static string GetResolvedNameByApiSetName(string apiSetName)
+    public static bool TryGetResolvedApiSet(string apiSetName, out string resolvedName, out string contractName)
     {
-        if (apiSetCache.TryGetValue(apiSetName, out var item))
+        if (apiSetCache.TryGetValue(apiSetName, out var item) && !string.IsNullOrEmpty(item.ResolvedName))
         {
-            return item.ResolvedName;
+            resolvedName = item.ResolvedName;
+            contractName = item.ContractName;
+            return true;
         }
-        else
-        {
-            return null;
-        }
+
+        resolvedName = null;
+        contractName = null;
+        return false;
     }
+
     public static void ClearCache()
     {
         apiSetCache.Clear();

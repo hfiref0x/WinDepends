@@ -6,7 +6,7 @@
 *
 *  VERSION:     1.01
 *
-*  DATE:        27 Dec 2026
+*  DATE:        24 Dec 2026
 *
 *  CDepends analysis service.
 *
@@ -1100,7 +1100,11 @@ internal sealed class CDependsAnalysisService
         switch (openStatus)
         {
             case ModuleOpenStatus.Okay:
-                HandleOpenedModule(module, settings, currentModuleIsRoot, context);
+                HandleOpenedModule(
+                    module,
+                    settings,
+                    currentModuleIsRoot,
+                    context);
                 break;
 
             case ModuleOpenStatus.ErrorInvalidHeadersOrSignatures:
@@ -1174,51 +1178,61 @@ internal sealed class CDependsAnalysisService
 
         ReportModuleProgress(context, CDependsAnalysisProgressStage.ReadingHeaders, module);
 
-        module.IsProcessed = _coreClient.GetModuleHeadersInformation(module);
-
         //
-        // If this is root module, setup resolver.
+        // Everything below queries the core server for the module mapped by
+        // OpenModule, so CloseModule must run even when a query throws,
+        // otherwise the module stays mapped in the core server process.
         //
-        if (currentModuleIsRoot)
+        try
         {
-            CPathResolver.QueryFileInformation(module);
-        }
+            module.IsProcessed = _coreClient.GetModuleHeadersInformation(module);
 
-        ReportModuleProgress(context, CDependsAnalysisProgressStage.ReadingImportsAndExports, module);
+            //
+            // If this is root module, setup resolver.
+            //
+            if (currentModuleIsRoot)
+            {
+                CPathResolver.QueryFileInformation(module);
+            }
 
-        _coreClient.GetModuleImportExportInformation(
-            module,
-            context.Configuration.SearchOrderListUM,
-            context.Configuration.SearchOrderListKM,
-            context.ParentImportsHashTable,
-            settings.EnableExperimentalFeatures,
-            settings.ExpandForwarders);
+            ReportModuleProgress(context, CDependsAnalysisProgressStage.ReadingImportsAndExports, module);
 
-        //
-        // Collect forwarders if exists.
-        // Has local settings priority over global.
-        //
-        if (settings.ExpandForwarders)
-        {
-            ReportModuleProgress(context, CDependsAnalysisProgressStage.ExpandingForwarders, module);
-
-            _coreClient.ExpandAllForwarderModules(
+            _coreClient.GetModuleImportExportInformation(
                 module,
                 context.Configuration.SearchOrderListUM,
                 context.Configuration.SearchOrderListKM,
-                context.ParentImportsHashTable);
+                context.ParentImportsHashTable,
+                settings.EnableExperimentalFeatures,
+                settings.ExpandForwarders);
 
-            // Validate forwarded exports after expansion.
-            _coreClient.ValidateForwardedExports(module);
+            //
+            // Collect forwarders if exists.
+            // Has local settings priority over global.
+            //
+            if (settings.ExpandForwarders)
+            {
+                ReportModuleProgress(context, CDependsAnalysisProgressStage.ExpandingForwarders, module);
+
+                _coreClient.ExpandAllForwarderModules(
+                    module,
+                    context.Configuration.SearchOrderListUM,
+                    context.Configuration.SearchOrderListKM,
+                    context.ParentImportsHashTable);
+
+                // Validate forwarded exports after expansion.
+                _coreClient.ValidateForwardedExports(module);
+            }
+
+            if (settings.UseStats)
+            {
+                ReportModuleProgress(context, CDependsAnalysisProgressStage.ReadingStatistics, module);
+                stats = _coreClient.GetCoreCallStats();
+            }
         }
-
-        if (settings.UseStats)
+        finally
         {
-            ReportModuleProgress(context, CDependsAnalysisProgressStage.ReadingStatistics, module);
-            stats = _coreClient.GetCoreCallStats();
+            _coreClient.CloseModule();
         }
-
-        _coreClient.CloseModule();
 
         //
         // Display statistics.
@@ -1528,3 +1542,4 @@ internal sealed class CDependsAnalysisService
     }
 
 }
+

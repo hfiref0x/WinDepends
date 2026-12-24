@@ -6,7 +6,7 @@
 *
 *  VERSION:     1.01
 *
-*  DATE:        23 Dec 2026
+*  DATE:        24 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
@@ -570,20 +570,25 @@ public static class CUtils
     {
         updateStatusCallback?.Invoke($"Saving data to {fileName}");
 
-        using var fileStream = new FileStream(
-            fileName,
+        string tempFileName = fileName + ".tmp";
+
+        using (var fileStream = new FileStream(
+            tempFileName,
             FileMode.Create,
             FileAccess.Write,
             FileShare.None,
             bufferSize: 4096,
             FileOptions.SequentialScan
-        );
+        ))
+        {
+            using var compressionStream = new BrotliStream(fileStream, CompressionLevel.Optimal);
 
-        using var compressionStream = new BrotliStream(fileStream, CompressionLevel.Optimal);
+            updateStatusCallback?.Invoke("Serializing and compressing data");
+            var serializer = new DataContractJsonSerializer(objectType);
+            serializer.WriteObject(compressionStream, objectInstance);
+        }
 
-        updateStatusCallback?.Invoke("Serializing and compressing data");
-        var serializer = new DataContractJsonSerializer(objectType);
-        serializer.WriteObject(compressionStream, objectInstance);
+        File.Move(tempFileName, fileName, overwrite: true);
 
         return true;
     }
@@ -855,6 +860,9 @@ public static class CUtils
 
     public static List<Bitmap> ProcessImageStrip(bool useClassic, float scalingFactor, Color transparencyColor, Size desiredImageSize)
     {
+        // The classic strip is owned by the ResourceManager (cached between
+        // calls) and must not be disposed; the modern strip is decoded here
+        // and is ours to dispose.
         Bitmap sourceStrip = useClassic
             ? Properties.Resources.ToolBarIcons
             : CUtils.ByteArrayToBitmap(Properties.Resources.ToolBarIconsNew);
@@ -973,11 +981,25 @@ public static class CUtils
         };
 
         // Get appropriate image strip
-        imageList.Images.AddRange(
-            ProcessImageStrip(useClassic, scalingFactor, transparencyColor, desiredImageSize)
-                .ToArray());
+        List<Bitmap> images = ProcessImageStrip(useClassic, scalingFactor, transparencyColor, desiredImageSize);
 
-        toolStrip.ImageList = imageList;
+        try
+        {
+            imageList.Images.AddRange(images.ToArray());
+            toolStrip.ImageList = imageList;
+
+            // Force the native image list handle creation: the images are only
+            // copied into the native handle at this point, so the temporary
+            // source bitmaps can safely be disposed afterwards.
+            _ = imageList.Handle;
+        }
+        finally
+        {
+            foreach (var image in images)
+            {
+                image.Dispose();
+            }
+        }
     }
 
     public static Rectangle GetAdjustedBounds(Rectangle originalBounds)

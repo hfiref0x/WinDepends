@@ -17,6 +17,7 @@
 *
 *******************************************************************************/
 
+using System.Diagnostics;
 using System.Runtime.Serialization;
 
 namespace WinDepends;
@@ -208,6 +209,9 @@ public class CFunction
     {
         if (string.IsNullOrEmpty(forwarder))
             return string.Empty;
+
+        if (forwarder.StartsWith("api-ms-win-core-url-l1"))
+            Debug.Print($"ExtractForwarderModule: {forwarder}");
 
         int dotIndex = forwarder.IndexOf('.');
         if (dotIndex <= 0)

@@ -3,7 +3,7 @@
 *
 *  Created on: Jul 11, 2024
 *
-*  Modified on: Dec 21, 2026
+*  Modified on: Dec 23, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -516,6 +516,12 @@ BOOL get_headers(
 
             for (i = 0; dir_size >= sizeof(IMAGE_DEBUG_DIRECTORY); dir_size -= sizeof(IMAGE_DEBUG_DIRECTORY), ++pdbg, i++)
             {
+                if (!valid_image_range((ULONG_PTR)pdbg, sizeof(IMAGE_DEBUG_DIRECTORY),
+                    (ULONG_PTR)context->module, image_size))
+                {
+                    break;
+                }
+
                 if ((pdbg->Type == IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS) &&
                     (pdbg->AddressOfRawData < image_size - sizeof(DWORD)) &&
                     dllchars_ex == 0)
@@ -766,8 +772,10 @@ BOOL get_exports(
                 if (names_valid) {
                     for (p = 0; p < max_names; ++p) {
                         if (name_ordinals[p] == i) {
-                            hint = p;
-                            fname = (char*)(context->module + names[p]);
+                            if (names[p] < ImageSize) {
+                                hint = p;
+                                fname = (char*)(context->module + names[p]);
+                            }
                         }
                     }
                 }
@@ -777,7 +785,8 @@ BOOL get_exports(
                     fname = "";
                 }
 
-                if ((ptrs[i] >= dir_base) && (ptrs[i] < (dir_base + dir_size)))
+                if ((ptrs[i] >= dir_base) && ((ptrs[i] - dir_base) < dir_size) &&
+                    (ptrs[i] < ImageSize))
                 {
                     forwarder = (char*)context->module + ptrs[i];
                 }
@@ -976,6 +985,11 @@ static void process_thunks64(
     {
         if (has_bound_imports) {
             fbound = *bound_table;
+            if (valid_image_range((ULONG_PTR)bound_table, sizeof(ULONG64),
+                (ULONG_PTR)module, (DWORD)image_size)) 
+            {
+                fbound = *bound_table;
+            }
             bound_table++;
         }
         else {
@@ -1069,6 +1083,11 @@ static void process_thunks32(
 
     for (i = 0; i < maxCount; ++i, ++thunk) {
         if (has_bound_imports) {
+            if (valid_image_range((ULONG_PTR)bound_table, sizeof(ULONG32),
+                (ULONG_PTR)module, (DWORD)image_size))
+            {
+                fbound = *bound_table;
+            }
             fbound = *bound_table;
             bound_table++;
         }
@@ -1658,6 +1677,16 @@ LPBYTE pe32open(
         ovl.Offset = dos_hdr.e_lfanew + sizeof(dwSignature) + IMAGE_SIZEOF_FILE_HEADER;
 
 #pragma region CHECKSUM
+
+        // Verify the optional header (CheckSum field) lies within the file
+        // before dereferencing it through the file mapping.
+        if ((((ULONGLONG)fileinfo.nFileSizeHigh << 32) | fileinfo.nFileSizeLow) <
+            ((ULONGLONG)ovl.Offset + FIELD_OFFSET(IMAGE_OPTIONAL_HEADER64, CheckSum) + sizeof(ULONG)))
+        {
+            sendstring_plaintext_no_track(s, WDEP_STATUS_415);
+            __leave;
+        }
+
         // Calculate checksum via memory mapping
         HANDLE hm = CreateFileMapping(hf, NULL, PAGE_READONLY, 0, 0, NULL);
         if (hm != NULL)
@@ -1846,7 +1875,12 @@ LPBYTE pe32open(
         {
             psize = ALIGN_UP(
                 max((ULONG)dos_hdr.e_lfanew, opt_file_hdr.opt_file_hdr64->SizeOfHeaders),
-                opt_file_hdr.opt_file_hdr64->FileAlignment);
+                    opt_file_hdr.opt_file_hdr64->FileAlignment);
+        }
+
+        if (psize > vsize) {
+            sendstring_plaintext_no_track(s, WDEP_STATUS_415);
+            __leave;
         }
 
         if (!ReadFile(hf, module, psize, &iobytes, &ovl))
@@ -1870,6 +1904,13 @@ LPBYTE pe32open(
             tsize = min(tsize, psize);
             tsize = ALIGN_UP(tsize, opt_file_hdr.opt_file_hdr64->FileAlignment);
 
+            if ((sections[c].VirtualAddress > vsize) ||
+                (tsize > vsize - sections[c].VirtualAddress))
+            {
+                sendstring_plaintext_no_track(s, WDEP_STATUS_415);
+                __leave;
+            }
+
             if (!ReadFile(hf, module + sections[c].VirtualAddress, tsize, &iobytes, &ovl))
             {
                 sendstring_plaintext_no_track(s, WDEP_STATUS_403);
@@ -1885,25 +1926,25 @@ LPBYTE pe32open(
             if (context->image_64bit) {
                 get_pe_dirbase_size(opt_file_hdr.opt_file_hdr64, IMAGE_DIRECTORY_ENTRY_BASERELOC, dir_base, dir_size);
                 if (dir_base && valid_image_range((ULONG_PTR)module + dir_base, dir_size,
-                    (ULONG_PTR)module, vsize)) 
+                    (ULONG_PTR)module, vsize))
                 {
-                        relocs_processed = relocimage(module, 
-                            (LPVOID)(DWORD_PTR)opt_file_hdr.opt_file_hdr64->ImageBase,
-                            (PIMAGE_BASE_RELOCATION)(module + dir_base), 
-                            dir_size, 
-                            vsize);
+                    relocs_processed = relocimage(module,
+                        (LPVOID)(DWORD_PTR)opt_file_hdr.opt_file_hdr64->ImageBase,
+                        (PIMAGE_BASE_RELOCATION)(module + dir_base),
+                        dir_size,
+                        vsize);
                 }
             }
             else {
                 get_pe_dirbase_size(opt_file_hdr.opt_file_hdr32, IMAGE_DIRECTORY_ENTRY_BASERELOC, dir_base, dir_size);
-                
+
                 if (dir_base && valid_image_range((ULONG_PTR)module + dir_base, dir_size,
-                    (ULONG_PTR)module, vsize)) 
+                    (ULONG_PTR)module, vsize))
                 {
-                    relocs_processed = relocimage(module, 
+                    relocs_processed = relocimage(module,
                         (LPVOID)(ULONG_PTR)opt_file_hdr.opt_file_hdr32->ImageBase,
-                        (PIMAGE_BASE_RELOCATION)(module + dir_base), 
-                        dir_size, 
+                        (PIMAGE_BASE_RELOCATION)(module + dir_base),
+                        dir_size,
                         vsize);
                 }
             }

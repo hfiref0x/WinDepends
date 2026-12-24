@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       CCORECLIENT.SERVERPROCESS.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        03 Oct 2026
+*  DATE:        23 Dec 2026
 *  
 *  Server process lifecycle routines for Core Server communication class.
 *
@@ -19,6 +19,7 @@
 
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Text;
 
 namespace WinDepends;
 
@@ -96,21 +97,24 @@ public partial class CCoreClient
     /// </remarks>
     private void CleanupFailedConnection()
     {
-        // Safely terminate process if it's still running
+        // Safely terminate process if it's still running and dispose the process
+        // object unconditionally, even when it has already exited.
         try
         {
             if (_serverProcess != null && !_serverProcess.HasExited)
             {
                 _serverProcess.Kill();
-                _serverProcess.Dispose();
             }
         }
         catch
         {
             ErrorStatus = ServerErrorStatus.GeneralException;
         }
-
-        _serverProcess = null;
+        finally
+        {
+            _serverProcess?.Dispose();
+            _serverProcess = null;
+        }
 
         _dataStream?.Close();
         _dataStream = null;
@@ -132,6 +136,12 @@ public partial class CCoreClient
     private void ServerProcess_Exited(object? sender, EventArgs e)
     {
         if (sender is not Process process)
+            return;
+
+        // Ignore exit notifications from a process that is no longer the active
+        // server instance, otherwise a stale event from an already replaced
+        // server would tear down a healthy newer session.
+        if (!ReferenceEquals(process, Volatile.Read(ref _serverProcess)))
             return;
 
         int exitCode = -1;
@@ -179,6 +189,12 @@ public partial class CCoreClient
         TcpClient tempConnection = null;
         NetworkStream tempStream = null;
         string errMessage, fileName, canonicalPath, validationError, arguments;
+
+        // Tear down any previous session first: this makes ConnectClient
+        // idempotent, kills an orphaned previous server process and detaches its
+        // Exited handler, so a late exit notification cannot disturb the
+        // session established here.
+        DisconnectClient();
 
         try
         {
@@ -242,6 +258,12 @@ public partial class CCoreClient
                     tempConnection = new();
 
                     Task connectTask = tempConnection.ConnectAsync(IPAddress, portNumber);
+
+                    // Observe a late fault of the connect task (e.g. when a timed
+                    // out attempt is disposed below) so it does not surface as an
+                    // unobserved task exception later.
+                    _ = connectTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
                     if (Task.WaitAny(new[] { connectTask }, CORE_CONNECTION_TIMEOUT) == 0)
                     {
                         if (tempConnection.Connected)
@@ -278,7 +300,11 @@ public partial class CCoreClient
             _dataStream = tempStream;
 
             CBufferChain idata = ReceiveReply();
-            if (idata != null)
+
+            // ReceiveReply can return a partial (truncated) reply when the
+            // connection breaks mid-HELLO while setting ErrorStatus, so require
+            // both a non-empty payload and a clean receive status.
+            if (idata != null && ErrorStatus == ServerErrorStatus.NoErrors)
             {
                 ErrorStatus = ServerErrorStatus.NoErrors;
                 _addLogMessage($"Server has been started: {idata.BufferToStringNoCRLF()}", LogMessageType.System);
@@ -306,7 +332,24 @@ public partial class CCoreClient
 
             tempStream?.Close();
             tempConnection?.Close();
-            tempProcess?.Dispose();
+
+            // Kill the freshly started server process (if any) before disposing
+            // it, otherwise it keeps running as an orphan.
+            if (tempProcess != null)
+            {
+                try
+                {
+                    if (!tempProcess.HasExited)
+                    {
+                        tempProcess.Kill(entireProcessTree: true);
+                    }
+                }
+                catch
+                {
+                    // Process may already be gone.
+                }
+                tempProcess.Dispose();
+            }
 
             ErrorStatus = ServerErrorStatus.GeneralException;
             CleanupFailedConnection();
@@ -334,6 +377,8 @@ public partial class CCoreClient
     /// </remarks>
     public void DisconnectClient()
     {
+        // Clear the fields first so concurrent requests fail fast on a session
+        // that is being torn down.
         Process process = Interlocked.Exchange(ref _serverProcess, null);
         var dataStream = Interlocked.Exchange(ref _dataStream, null);
         var clientConnection = Interlocked.Exchange(ref _clientConnection, null);
@@ -342,18 +387,32 @@ public partial class CCoreClient
         {
             if (process != null)
             {
+                // Detach the Exited handler before the shutdown request is
+                // sent: the intentional exit of the server must not be
+                // reported as an unexpected termination and must not trigger
+                // the failure cleanup path.
                 if (!_consoleRun)
                     process.Exited -= ServerProcess_Exited;
 
                 if (!process.HasExited)
                 {
-                    try
+                    // Send the graceful shutdown request over the captured
+                    // connection. The transport accessors no longer resolve
+                    // after the fields above have been cleared, so replicate
+                    // the transport send here for the captured stream. Send
+                    // failures are swallowed: the kill below guarantees the
+                    // server terminates either way.
+                    if (dataStream != null && clientConnection is { Connected: true })
                     {
-                        SendRequestCore(CCoreProtocolMapper.CreateRequest(CConsts.CMD_SHUTDOWN));
-                    }
-                    catch (Exception ex)
-                    {
-                        _addLogMessage($"Shutdown request failed: {ex.Message}", LogMessageType.ErrorOrWarning);
+                        try
+                        {
+                            using BinaryWriter bw = new(dataStream, Encoding.Unicode, true);
+                            bw.Write(Encoding.Unicode.GetBytes(CConsts.CMD_SHUTDOWN));
+                        }
+                        catch
+                        {
+                            // The connection is going away; nothing to report.
+                        }
                     }
 
                     // Returns as soon as the process exits.

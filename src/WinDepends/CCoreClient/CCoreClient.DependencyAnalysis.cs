@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2025 - 2026
+*  (C) COPYRIGHT AUTHORS, 2025 - 2027
 *
 *  TITLE:       CCORECLIENT.DEPENDENCYANALYSIS.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        04 Nov 2026
+*  DATE:        23 Dec 2026
 *  
 *  Module dependency/import/export analysis for 
 *  Core Server communication class.
@@ -17,6 +17,8 @@
 * PARTICULAR PURPOSE.
 *
 *******************************************************************************/
+
+using System.Diagnostics;
 
 namespace WinDepends;
 
@@ -170,7 +172,7 @@ public partial class CCoreClient
     /// <param name="module">The module to process.</param>
     void ProcessNetAssemblies(CModule module)
     {
-        var dependencies = CAssemblyRefAnalyzer.GetAssemblyDependencies(module);
+        var dependencies = CAssemblyRefAnalyzer.AnalyzeAssemblyReferences(module);
         CModule netDependent;
         foreach (var reference in dependencies)
         {

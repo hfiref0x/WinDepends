@@ -18,6 +18,8 @@
 *
 *******************************************************************************/
 
+using System.Diagnostics;
+
 namespace WinDepends;
 
 public partial class CCoreClient

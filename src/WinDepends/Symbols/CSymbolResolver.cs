@@ -620,12 +620,12 @@ public sealed class CSymbolResolver : IDisposable
             {
                 result = SymUnloadModule64(CurrentProcess, _nativeLoadedModuleBase);
             }
-        }
 
-        if (result)
-        {
-            _nativeLoadedModuleBase = IntPtr.Zero;
-            _nativeLoadedModuleFileName = string.Empty;
+            if (result)
+            {
+                _nativeLoadedModuleBase = IntPtr.Zero;
+                _nativeLoadedModuleFileName = string.Empty;
+            }
         }
 
         return result;

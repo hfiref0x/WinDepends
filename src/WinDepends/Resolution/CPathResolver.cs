@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CPATHRESOLVER.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        04 Nov 2026
+*  DATE:        23 Dec 2026
 *  
 *  Support class for path resolution of analyzed binaries.
 *
@@ -63,24 +63,7 @@ public static class CPathResolver
     public static List<string> KnownDlls
     {
         get => _knownDllsList;
-        set
-        {
-            HashSet<string> newSet;
-
-            _knownDllsList.Clear();
-
-            if (value != null)
-            {
-                _knownDllsList.AddRange(value);
-                newSet = new HashSet<string>(value, StringComparer.OrdinalIgnoreCase);
-            }
-            else
-            {
-                newSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            }
-
-            _knownDllsSet = newSet;
-        }
+        set => RebuildKnownDllsCache(value, _knownDllsList, ref _knownDllsSet);
     }
 
     /// <summary>
@@ -89,23 +72,24 @@ public static class CPathResolver
     public static List<string> KnownDlls32
     {
         get => _knownDlls32List;
-        set
+        set => RebuildKnownDllsCache(value, _knownDlls32List, ref _knownDlls32Set);
+    }
+
+    /// <summary>
+    /// Replaces the contents of the given KnownDlls list and rebuilds its lookup set, keeping list and set in sync.
+    /// </summary>
+    private static void RebuildKnownDllsCache(List<string> source, List<string> targetList, ref HashSet<string> targetSet)
+    {
+        targetList.Clear();
+
+        if (source != null)
         {
-            HashSet<string> newSet;
-
-            _knownDlls32List.Clear();
-
-            if (value != null)
-            {
-                _knownDlls32List.AddRange(value);
-                newSet = new HashSet<string>(value, StringComparer.OrdinalIgnoreCase);
-            }
-            else
-            {
-                newSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            }
-
-            _knownDlls32Set = newSet;
+            targetList.AddRange(source);
+            targetSet = new HashSet<string>(source, StringComparer.OrdinalIgnoreCase);
+        }
+        else
+        {
+            targetSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
     }
 
@@ -414,7 +398,17 @@ public static class CPathResolver
         directoryPart = Path.Combine(WindowsDirectory, CConsts.HostSysDir);
         if (filePath.Contains(directoryPart, StringComparison.OrdinalIgnoreCase))
         {
-            result = filePath.Replace(CConsts.HostSysDir, GetReplacementDirectory(cpuArchitecture), StringComparison.OrdinalIgnoreCase);
+            // Replace only the system32 directory segment that follows the
+            // Windows directory. A plain string replacement of "system32"
+            // would also rewrite file or folder names that merely contain it,
+            // e.g. C:\Windows\System32\mySystem32file.dll.
+            int index = filePath.IndexOf(directoryPart, StringComparison.OrdinalIgnoreCase);
+            int sysDirIndex = index + WindowsDirectory.Length + 1; // skip the directory separator
+
+            result = string.Concat(
+                filePath.AsSpan(0, sysDirIndex),
+                GetReplacementDirectory(cpuArchitecture),
+                filePath.AsSpan(sysDirIndex + CConsts.HostSysDir.Length));
         }
 
         return result;
@@ -437,10 +431,16 @@ public static class CPathResolver
 
         try
         {
+            // Windows .local redirection searches the app.exe.local folder
+            // itself first, subdirectories are an opportunistic extension.
+            string filePath = Path.Combine(dotLocalDir, fileName);
+            if (File.Exists(filePath))
+                return filePath;
+
             string[] subdirectories = Directory.GetDirectories(dotLocalDir);
             foreach (string dir in subdirectories)
             {
-                string filePath = Path.Combine(dir, fileName);
+                filePath = Path.Combine(dir, fileName);
                 if (File.Exists(filePath))
                     return filePath;
             }

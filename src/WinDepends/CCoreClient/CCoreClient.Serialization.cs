@@ -78,7 +78,6 @@ public partial class CCoreClient
         if (result == null)
         {
             _addLogMessage($"Failed to analyze {FileName}", LogMessageType.ErrorOrWarning);
-            return null;
         }
 
         return result;

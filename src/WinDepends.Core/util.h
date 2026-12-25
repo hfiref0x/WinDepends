@@ -144,11 +144,13 @@ LPWSTR resolve_apiset_name(
 
 unsigned long strtoul_w(_In_ const wchar_t* s);
 
+_Success_(return != FALSE)
 BOOL checked_add_size(
     _In_ SIZE_T a,
     _In_ SIZE_T b,
     _Out_ SIZE_T* result);
 
+_Success_(return != FALSE)
 BOOL checked_mul_add_size(
     _In_ SIZE_T value,
     _In_ SIZE_T multiplier,

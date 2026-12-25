@@ -907,14 +907,13 @@ void utils_init()
 
 }
 
+_Success_(return != FALSE)
 BOOL checked_add_size(
     _In_ SIZE_T a,
     _In_ SIZE_T b,
     _Out_ SIZE_T* result
 )
 {
-    *result = FALSE;
-
     if (result == NULL || a > ((SIZE_T)-1) - b)
         return FALSE;
 
@@ -923,6 +922,7 @@ BOOL checked_add_size(
     return TRUE;
 }
 
+_Success_(return != FALSE)
 BOOL checked_mul_add_size(
     _In_ SIZE_T value,
     _In_ SIZE_T multiplier,
@@ -931,8 +931,6 @@ BOOL checked_mul_add_size(
 )
 {
     SIZE_T product;
-
-    *result = FALSE;
 
     if (result == NULL ||
         (multiplier != 0 && value > ((SIZE_T)-1) / multiplier))

@@ -18,8 +18,6 @@
 *******************************************************************************/
 using System.Reflection.PortableExecutable;
 using System.Text;
-using static System.Net.Mime.MediaTypeNames;
-using static WinDepends.NativeMethods;
 
 namespace WinDepends;
 

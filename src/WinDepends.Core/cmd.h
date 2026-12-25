@@ -3,7 +3,7 @@
 *
 *  Created on: Aug 30, 2024
 *
-*  Modified on: Dec 25, 2025
+*  Modified on: Dec 25, 2026
 *
 *      Project: WinDepends.Core
 *

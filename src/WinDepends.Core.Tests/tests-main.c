@@ -190,6 +190,11 @@ void main()
         // Execute command line test.
         if (nArgs > 1) {
 
+            // fail test
+            sendstring_plaintext(g_appsocket, L"open\r\n");
+            if (is_successful_request())
+                print_received_data();
+
             StringCchPrintf(szBuffer, ARRAYSIZE(szBuffer), L"open file \"%ws\"\r\n", szArglist[1]);
             sendstring_plaintext(g_appsocket, szBuffer);
 

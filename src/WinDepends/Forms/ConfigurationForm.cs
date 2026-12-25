@@ -30,6 +30,7 @@ public partial class ConfigurationForm : Form
     TreeNode m_UserDefinedDirectoryNodeUM;
     TreeNode m_UserDefinedDirectoryNodeKM;
     readonly ConfigurationTabIndex m_CurrentPageIndex;
+    TreeNode m_ChangedPathDirectoryNode;
     ToolTip _sharedToolTip;
 
     public ConfigurationForm(string currentFileName, bool is64bitFile,
@@ -73,7 +74,8 @@ public partial class ConfigurationForm : Form
 
             case SearchOrderType.EnvironmentPathDirectories:
 
-                foreach (string path in CPathResolver.PathEnvironment)
+                foreach (string path in CPathResolver.OrderPathDirectories(
+                    CPathResolver.PathEnvironment, _config.EnvironmentPathDirectoriesOrder))
                 {
                     imageIndex = Directory.Exists(path) ? (int)SearchOrderIconType.Directory : (int)SearchOrderIconType.DirectoryBad;
                     node = new TreeNode()
@@ -682,6 +684,14 @@ public partial class ConfigurationForm : Form
             _config.UserSearchOrderDirectoriesKM,
             m_UserDefinedDirectoryNodeKM);
 
+        if (m_ChangedPathDirectoryNode != null)
+        {
+            var pathOrder = m_ChangedPathDirectoryNode.Nodes.Cast<TreeNode>()
+                            .Select(node => node.Text).ToList();
+            _config.EnvironmentPathDirectoriesOrder = pathOrder.SequenceEqual(
+            CPathResolver.PathEnvironment, StringComparer.OrdinalIgnoreCase) ? [] : pathOrder;
+        }
+
         if (_config.UseCustomImageBase && cbCustomImageBase.SelectedItem != null)
         {
             uint selectedValue = CUtils.ParseMinAppAddressValue(cbCustomImageBase.SelectedItem.ToString());
@@ -810,33 +820,44 @@ public partial class ConfigurationForm : Form
         return searchOrderView;
     }
 
+    private static TreeNode GetSearchOrderMoveNode(TreeNode node)
+    {
+        if (node?.Parent != null &&
+             node.Parent.Tag is SearchOrderType type &&
+             type != SearchOrderType.EnvironmentPathDirectories &&
+             type != SearchOrderType.UserDefinedDirectory)
+        {
+            return node.Parent;
+        }
+        return node;
+    }
+
     private void MoveTreeNode(TreeView view, int direction)
     {
         if (view == null)
             return;
 
-        TreeNode node = view.SelectedNode;
+        TreeNode node = GetSearchOrderMoveNode(view.SelectedNode);
         if (node == null)
             return;
 
-        // Get the parent node if this is a child node
-        if (node.Parent != null)
-            node = node.Parent;
-
-        if (node.TreeView.Nodes.Contains(node))
+        TreeNode parent = node.Parent;
+        TreeNodeCollection nodes = parent?.Nodes ?? view.Nodes;
+        int index = nodes.IndexOf(node);
+        int newIndex = index + direction;
+        if (newIndex >= 0 && newIndex < nodes.Count)
         {
-            int index = view.Nodes.IndexOf(node);
-            int newIndex = index + direction;
-
-            // Check bounds
-            if (newIndex >= 0 && newIndex < view.Nodes.Count)
+            nodes.RemoveAt(index);
+            nodes.Insert(newIndex, node);
+            view.SelectedNode = node;
+            if (parent?.Tag is SearchOrderType type &&
+                type == SearchOrderType.EnvironmentPathDirectories)
             {
-                view.Nodes.RemoveAt(index);
-                view.Nodes.Insert(newIndex, node);
-                view.SelectedNode = node;
+                m_ChangedPathDirectoryNode = parent;
             }
         }
 
+        UpdateSearchOrderButtons(view);
         view.Focus();
     }
 
@@ -852,31 +873,38 @@ public partial class ConfigurationForm : Form
 
     private void TVSearchOrderAfterSelect(object sender, TreeViewEventArgs e)
     {
-        if (sender is not TreeView view || view.SelectedNode == null)
-            return;
+        if (sender is TreeView view)
+            UpdateSearchOrderButtons(view);
+    }
 
-        var bMoveButtonsEnabled = true;
+    private void UpdateSearchOrderButtons(TreeView view)
+    {
+        TreeNode node = GetSearchOrderMoveNode(view.SelectedNode);
+        TreeNodeCollection nodes = node?.Parent?.Nodes ?? view.Nodes;
+        int index = node == null ? -1 : nodes.IndexOf(node);
+        bool canMoveUp = index > 0;
+        bool canMoveDown = index >= 0 && index < nodes.Count - 1;
         bool bEnableDelButton = false;
 
         //
         // If the selected item is user defined directory then enable del button.
         //
-        if (view.SelectedNode.Tag is string text &&
-            text.Equals(CConsts.SearchOrderUserValue, StringComparison.OrdinalIgnoreCase))
+        if (view.SelectedNode?.Tag is string text &&
+             text.Equals(CConsts.SearchOrderUserValue, StringComparison.OrdinalIgnoreCase))
         {
             bEnableDelButton = true;
         }
 
         if (view == TVSearchOrder)
         {
-            MoveUpButton.Enabled = bMoveButtonsEnabled;
-            MoveDownButton.Enabled = bMoveButtonsEnabled;
+            MoveUpButton.Enabled = canMoveUp;
+            MoveDownButton.Enabled = canMoveDown;
             DeleteUserDirectoryButton.Enabled = bEnableDelButton;
         }
         else
         {
-            MoveUpButtonDrivers.Enabled = bMoveButtonsEnabled;
-            MoveDownButtonDrivers.Enabled = bMoveButtonsEnabled;
+            MoveUpButtonDrivers.Enabled = canMoveUp;
+            MoveDownButtonDrivers.Enabled = canMoveDown;
             DeleteUserDirectoryDriversButton.Enabled = bEnableDelButton;
         }
     }
@@ -975,6 +1003,7 @@ public partial class ConfigurationForm : Form
             };
             rootNode.Nodes.Add(subNode);
             rootNode.Expand();
+            UpdateSearchOrderButtons(rootNode.TreeView);
         }
     }
 
@@ -985,6 +1014,7 @@ public partial class ConfigurationForm : Form
             text.Equals(CConsts.SearchOrderUserValue, StringComparison.OrdinalIgnoreCase))
         {
             view.SelectedNode.Remove();
+            UpdateSearchOrderButtons(view);
         }
     }
 

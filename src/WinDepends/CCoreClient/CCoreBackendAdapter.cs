@@ -196,7 +196,7 @@ internal static class CCoreProtocolMapper
     /// </summary>
     /// <param name="moduleInformationType">
     /// Specifies which kind of module data to query
-    /// (Headers, Imports, Exports, DataDirectories, ApiSetName).
+    /// (Headers, Imports, Exports, ApiSetName).
     /// </param>
     /// <param name="parameters">
     /// Auxiliary argument string used only for <see cref="ModuleInformationType.ApiSetName"/>
@@ -236,11 +236,6 @@ internal static class CCoreProtocolMapper
             case ModuleInformationType.Exports:
                 request = new(CConsts.CMD_EXPORTS);
                 responseType = typeof(CCoreExports);
-                return true;
-            case ModuleInformationType.DataDirectories:
-                // The server replies with a JSON array of directory entries
-                request = new(CConsts.CMD_DATADIRS);
-                responseType = typeof(List<CCoreDirectoryEntry>);
                 return true;
             case ModuleInformationType.ApiSetName:
                 request = new($"apisetresolve {parameters}\r\n");

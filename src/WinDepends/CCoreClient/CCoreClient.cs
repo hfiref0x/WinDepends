@@ -6,7 +6,7 @@
 *
 *  VERSION:     1.01
 *
-*  DATE:        23 Dec 2026
+*  DATE:        25 Dec 2026
 *  
 *  Core Server communication class.
 *
@@ -33,8 +33,6 @@ public enum ModuleInformationType
     Imports,
     /// <summary>Export table information.</summary>
     Exports,
-    /// <summary>Data directories information.</summary>
-    DataDirectories,
     /// <summary>API Set contract resolution.</summary>
     ApiSetName
 }
@@ -167,8 +165,6 @@ public partial class CCoreClient : IDisposable
             [typeof(CCoreImageHeaders)] = new DataContractJsonSerializer(typeof(CCoreImageHeaders)),
             [typeof(CCoreImports)] = new DataContractJsonSerializer(typeof(CCoreImports)),
             [typeof(CCoreExports)] = new DataContractJsonSerializer(typeof(CCoreExports)),
-            [typeof(CCoreDirectoryEntry)] = new DataContractJsonSerializer(typeof(CCoreDirectoryEntry)),
-            [typeof(List<CCoreDirectoryEntry>)] = new DataContractJsonSerializer(typeof(List<CCoreDirectoryEntry>)),
             [typeof(CCoreResolvedFileName)] = new DataContractJsonSerializer(typeof(CCoreResolvedFileName)),
             [typeof(CCoreApiSetNamespaceInfo)] = new DataContractJsonSerializer(typeof(CCoreApiSetNamespaceInfo)),
             [typeof(CCoreCallStats)] = new DataContractJsonSerializer(typeof(CCoreCallStats)),

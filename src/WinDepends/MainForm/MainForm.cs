@@ -208,6 +208,7 @@ public partial class MainForm : Form
         EnsureColumnWidthCollections();
         CPathResolver.UserDirectoriesKM = _configuration.UserSearchOrderDirectoriesKM;
         CPathResolver.UserDirectoriesUM = _configuration.UserSearchOrderDirectoriesUM;
+        CPathResolver.ConfigurePathEnvironment(_configuration.EnvironmentPathDirectoriesOrder);
 
         var dbghelpInit = _symbolResolver.AllocateSymbolResolver(_configuration.SymbolsDllPath,
                 _configuration.SymbolsStorePath, _configuration.UseSymbols);
@@ -669,7 +670,7 @@ public partial class MainForm : Form
         int sortColumnExports = _configuration.SortColumnExports;
         if (sortColumnExports >= 0 && sortColumnExports < LVExports.Columns.Count)
         {
-            LVExports.Columns[sortColumnExports].Text = 
+            LVExports.Columns[sortColumnExports].Text =
                 $"{CConsts.AscendSortMark} {LVExports.Columns[sortColumnExports].Text}";
         }
     }
@@ -850,6 +851,7 @@ public partial class MainForm : Form
                 //
                 CPathResolver.UserDirectoriesKM = _configuration.UserSearchOrderDirectoriesKM;
                 CPathResolver.UserDirectoriesUM = _configuration.UserSearchOrderDirectoriesUM;
+                CPathResolver.ConfigurePathEnvironment(_configuration.EnvironmentPathDirectoriesOrder);
 
                 //
                 // Re-display MRU list.

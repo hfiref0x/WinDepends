@@ -3,7 +3,7 @@
 *
 *  Created on: Aug 04, 2024
 *
-*  Modified on: Dec 23, 2026
+*  Modified on: Dec 25, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -37,6 +37,7 @@ typedef struct _SUP_CONTEXT {
 
     BOOL UseApiSetMapFile;
     PVOID ApiSetMap;
+    SIZE_T ApiSetMapSize;
     HMODULE ApiSetMapModule;
 
     BOOL EnableCallStats;
@@ -112,32 +113,48 @@ void utils_init();
 int sendstring_plaintext(
     _In_ SOCKET s,
     _In_ const wchar_t* Buffer,
-    _In_opt_ pmodule_ctx context
-);
+    _In_opt_ pmodule_ctx context);
 
 int sendstring_plaintext_no_track(
     _In_ SOCKET s,
-    _In_ const wchar_t* Buffer
-);
+    _In_ const wchar_t* Buffer);
 
 PVOID load_apiset_namespace(
     _In_ LPCWSTR apiset_schema_dll,
-    _Out_opt_ HMODULE* phModule
-);
+    _Out_opt_ HMODULE* phModule,
+    _Out_opt_ PSIZE_T pdata_size);
 
 VOID unload_apiset_namespace(
-    _In_ HMODULE hModule
-);
+    _In_ HMODULE hModule);
 
-_Success_(return != NULL) LPWSTR resolve_apiset_name(
+BOOL validate_apiset_namespace(
+    _In_opt_ PVOID map,
+    _In_ SIZE_T cb,
+    _Out_ PULONG version,
+    _Out_ PULONG count,
+    _Out_ LPCWSTR* error);
+
+_Success_(return != NULL) 
+LPWSTR resolve_apiset_name(
     _In_ LPCWSTR apiset_name,
     _In_opt_ LPCWSTR parent_name,
     _Out_ SIZE_T * name_length,
     _Out_opt_ LPWSTR * resolved_contract_name,
-    _Out_opt_ SIZE_T * resolved_contract_length
-);
+    _Out_opt_ SIZE_T * resolved_contract_length);
 
 unsigned long strtoul_w(_In_ const wchar_t* s);
+
+BOOL checked_add_size(
+    _In_ SIZE_T a,
+    _In_ SIZE_T b,
+    _Out_ SIZE_T* result);
+
+BOOL checked_mul_add_size(
+    _In_ SIZE_T value,
+    _In_ SIZE_T multiplier,
+    _In_ SIZE_T extra,
+    _Out_ SIZE_T* result);
+
 wchar_t* _filepath_w(
     _In_ const wchar_t* fname,
     _Out_ wchar_t* fpath);
@@ -180,7 +197,6 @@ int ex_filter_dbg(_In_ WCHAR * fileName, _In_ unsigned int code, _In_ struct _EX
 
 typedef enum _exception_location {
     ex_headers = 0,
-    ex_datadirs,
     ex_imports,
     ex_exports
 } exception_location;
@@ -204,5 +220,10 @@ BOOL json_escape_string(
 
 BOOL select_server_port(
     _Out_ u_short * serverPort);
+
+FORCEINLINE BOOL is_ascii_alpha_w(_In_ wchar_t x) {
+    return (((x >= L'A') && (x <= L'Z')) ||
+        ((x >= L'a') && (x <= L'z')));
+}
 
 #endif /* _UTIL_H_ */

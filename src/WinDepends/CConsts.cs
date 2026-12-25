@@ -114,7 +114,6 @@ public static class CConsts
     public const string CMD_HEADERS = "headers\r\n";
     public const string CMD_IMPORTS = "imports\r\n";
     public const string CMD_EXPORTS = "exports\r\n";
-    public const string CMD_DATADIRS = "datadirs\r\n";
     public const string CMD_KNOWNDLLS32 = "knowndlls 32\r\n";
     public const string CMD_KNOWNDLLS64 = "knowndlls 64\r\n";
     public const string CMD_CALLSTATS = "callstats\r\n";
@@ -411,7 +410,6 @@ public static class SearchOrderTypesExtension
 public enum ExceptionLocation : uint
 {
     Headers = 0,
-    DataDirectories,
     Imports,
     Exports
 }

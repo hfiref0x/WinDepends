@@ -86,9 +86,16 @@ BOOL relocimage(
     /* validate */
     while (p < RelDataSize)
     {
+        //
+        // The remainder of the relocation data must at least cover the block
+        // header before it is read.
+        //
+        if (RelDataSize - p < sizeof(IMAGE_BASE_RELOCATION))
+            return FALSE;
+
         block_size = RelData->SizeOfBlock;
         if ((block_size < sizeof(IMAGE_BASE_RELOCATION)) ||
-            (p + block_size > RelDataSize) ||
+            (block_size > RelDataSize - p) ||
             (block_size % sizeof(WORD) != 0))
         {
             return FALSE;
@@ -157,121 +164,6 @@ BOOL relocimage(
     }
 
     return TRUE;
-}
-
-/*
-* get_datadirs
-*
-* Purpose:
-*
-* Return list of DataDirectories.
-*
-*/
-BOOL get_datadirs(
-    _In_ SOCKET s,
-    _In_opt_ pmodule_ctx context
-)
-{
-    BOOL        status = FALSE;
-    HRESULT     hr;
-    DWORD       dir_limit, c;
-    SIZE_T      remaining;
-    PWSTR       endPtr;
-    LIST_ENTRY  msg_lh;
-    WCHAR       text[WDEP_MSG_LENGTH_SMALL];
-
-    define_3264_union(IMAGE_OPTIONAL_HEADER, opt_file_hdr);
-
-    if (context == NULL) {
-        sendstring_plaintext_no_track(s, WDEP_STATUS_501);
-        return FALSE;
-    }
-
-    __try {
-
-        if (!context->module)
-        {
-            sendstring_plaintext_no_track(s, WDEP_STATUS_404);
-            return FALSE;
-        }
-
-        InitializeListHead(&msg_lh);
-
-        opt_file_hdr.opt_file_hdr32 = (IMAGE_OPTIONAL_HEADER32*)((PBYTE)context->nt_file_hdr + sizeof(IMAGE_FILE_HEADER));
-
-        mlist_add(&msg_lh, WDEP_STATUS_OK JSON_ARRAY_BEGIN, WSTRING_LEN(WDEP_STATUS_OK JSON_ARRAY_BEGIN));
-
-        switch (opt_file_hdr.opt_file_hdr32->Magic)
-        {
-        case IMAGE_NT_OPTIONAL_HDR32_MAGIC:
-
-            if (opt_file_hdr.opt_file_hdr32->NumberOfRvaAndSizes > WDEP_MAX_DATA_DIRS)
-                dir_limit = WDEP_MAX_DATA_DIRS;
-            else
-                dir_limit = opt_file_hdr.opt_file_hdr32->NumberOfRvaAndSizes;
-
-            for (c = 0; c < dir_limit; ++c)
-            {
-                if (c > 0)
-                    mlist_add(&msg_lh, JSON_COMMA, JSON_COMMA_LEN);
-
-                hr = StringCchPrintfEx(text, WDEP_MSG_LENGTH_SMALL,
-                    &endPtr,
-                    (size_t*)&remaining,
-                    0,
-                    L"{\"vaddress\":%u,\"size\":%u}",
-                    opt_file_hdr.opt_file_hdr32->DataDirectory[c].VirtualAddress,
-                    opt_file_hdr.opt_file_hdr32->DataDirectory[c].Size
-                );
-
-                if (SUCCEEDED(hr)) {
-                    mlist_add(&msg_lh, text, endPtr - text);
-                }
-            }
-            break;
-
-        case IMAGE_NT_OPTIONAL_HDR64_MAGIC:
-
-            if (opt_file_hdr.opt_file_hdr64->NumberOfRvaAndSizes > WDEP_MAX_DATA_DIRS)
-                dir_limit = WDEP_MAX_DATA_DIRS;
-            else
-                dir_limit = opt_file_hdr.opt_file_hdr64->NumberOfRvaAndSizes;
-
-            for (c = 0; c < dir_limit; ++c)
-            {
-                if (c > 0)
-                    mlist_add(&msg_lh, JSON_COMMA, JSON_COMMA_LEN);
-
-                hr = StringCchPrintfEx(text, WDEP_MSG_LENGTH_SMALL,
-                    &endPtr,
-                    (size_t*)&remaining,
-                    0,
-                    L"{\"vaddress\":%u,\"size\":%u}",
-                    opt_file_hdr.opt_file_hdr64->DataDirectory[c].VirtualAddress,
-                    opt_file_hdr.opt_file_hdr64->DataDirectory[c].Size
-                );
-
-                if (SUCCEEDED(hr)) {
-                    mlist_add(&msg_lh, text, endPtr - text);
-                }
-            }
-
-            break;
-        }
-
-        mlist_add(&msg_lh, L"]\r\n", WSTRING_LEN(L"]\r\n"));
-        mlist_traverse(&msg_lh, mlist_send, s, context);
-
-        status = TRUE;
-    }
-    __except (ex_filter_dbg(context->filename, GetExceptionCode(), GetExceptionInformation()))
-    {
-        printf("exception in get_datadirs\r\n");
-        mlist_traverse(&msg_lh, mlist_free, s, NULL);
-        report_exception_to_client(s, ex_datadirs, GetExceptionCode());
-    }
-
-    return status;
 }
 
 /*
@@ -788,7 +680,29 @@ BOOL get_exports(
                 if ((ptrs[i] >= dir_base) && ((ptrs[i] - dir_base) < dir_size) &&
                     (ptrs[i] < ImageSize))
                 {
-                    forwarder = (char*)context->module + ptrs[i];
+                    //
+                    // Forwarder strings live inside the export directory and
+                    // must be NUL terminated within it (and within the image),
+                    // otherwise a malformed file could make the conversion
+                    // below run past the end of the mapped image.
+                    //
+                    DWORD fw_max = dir_size - (ptrs[i] - dir_base);
+                    BOOL fw_terminated = FALSE;
+
+                    if (fw_max > ImageSize - ptrs[i])
+                        fw_max = ImageSize - ptrs[i];
+
+                    for (p = 0; p < fw_max; ++p) {
+                        if (context->module[ptrs[i] + p] == 0) {
+                            fw_terminated = TRUE;
+                            break;
+
+                        }
+                    }
+
+                    if (fw_terminated) {
+                        forwarder = (char*)context->module + ptrs[i];
+                    }
                 }
 
                 if (need_comma > 0) {

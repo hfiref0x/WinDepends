@@ -136,16 +136,6 @@ public partial class CCoreClient
     }
 
     /// <summary>
-    /// Gets the data directories for the specified module (currently unused, future use).
-    /// </summary>
-    /// <param name="module">The module to query.</param>
-    /// <returns>A list of data directory entries, or null if the request fails.</returns>
-    public List<CCoreDirectoryEntry> GetModuleDataDirectories(CModule module)
-    {
-        return (List<CCoreDirectoryEntry>)GetModuleInformationByType(ModuleInformationType.DataDirectories, module);
-    }
-
-    /// <summary>
     /// Gets API Set namespace information from the server.
     /// </summary>
     /// <param name="apiSetFilePath">Optional path to ApiSet schema file.  If null, queries current server ApiSet.</param>

@@ -3,7 +3,7 @@
 *
 *  Created on: Aug 30, 2024
 *
-*  Modified on: Nov 05, 2026
+*  Modified on: Dec 25, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -24,7 +24,6 @@ static const cmd_entry cmds[] = {
     { L"apisetresolve",  ce_apisetresolve },
     { L"callstats",      ce_callstats },
     { L"close",          ce_close },
-    { L"datadirs",       ce_datadirs },
     { L"exit",           ce_exit },
     { L"exports",        ce_exports },
     { L"headers",        ce_headers },
@@ -276,6 +275,35 @@ void cmd_query_knowndlls_list(
 }
 
 /*
+* apiset_map_region_size
+*
+* Purpose:
+*
+* Best-effort upper bound on the bytes available at an ApiSet map pointer.
+*
+*/
+SIZE_T apiset_map_region_size(
+    _In_opt_ PVOID map
+)
+{
+    MEMORY_BASIC_INFORMATION mbi;
+    PBYTE end, p;
+
+    if (map == NULL) {
+        return 0;
+    }
+
+    if (VirtualQuery(map, &mbi, sizeof(mbi)) == sizeof(mbi)) {
+        p = (PBYTE)map;
+        end = (PBYTE)mbi.BaseAddress + mbi.RegionSize;
+        if (end > p) {
+            return (SIZE_T)(end - p);
+        }
+    }
+    return 0;
+}
+
+/*
 * cmd_apisetnamespace_info
 *
 * Purpose:
@@ -291,98 +319,79 @@ void cmd_apisetnamespace_info(
 )
 {
     BOOL bTempLoad = FALSE, bError = FALSE;
-    LPCWSTR ErrorCode = NULL;
     ULONG version = 0, count = 0, param_length;
-    PAPI_SET_NAMESPACE ApiSetNamespace = NULL;
+    SIZE_T sz, mapSize = 0;
+    LPCWSTR ErrorCode = NULL;
     PVOID TempApiSetMap = NULL;
+    PWCH file_name = NULL;
+    PAPI_SET_NAMESPACE ApiSetNamespace = NULL;
     HMODULE hTempModule = NULL;
     WCHAR buffer[200];
-    PWCH file_name = NULL;
-    SIZE_T sz;
-
-    union {
-        PAPI_SET_NAMESPACE_V6 v6;
-        PAPI_SET_NAMESPACE_ARRAY_V4 v4;
-        PAPI_SET_NAMESPACE_ARRAY_V2 v2;
-        PVOID Data;
-    } ApiSet;
 
     if (gsup.Initialized == FALSE) {
         sendstring_plaintext_no_track(s, WDEP_STATUS_500);
         return;
     }
 
-    ApiSet.Data = NULL;
-
     __try {
 
-        // If params provided, load ApiSet from file temporarily
-        if (params != NULL) {
-            sz = (wcslen(params) + 1) * sizeof(WCHAR);
-            file_name = (PWCH)heap_calloc(NULL, sz);
-            if (file_name != NULL) {
-                param_length = 0;
-                if (get_params_option(
-                    params,
-                    L"file",
-                    TRUE,
-                    file_name,
-                    (ULONG)(sz / sizeof(WCHAR)),
-                    &param_length))
-                {
-                    TempApiSetMap = load_apiset_namespace(file_name, &hTempModule);
-                    if (TempApiSetMap) {
-                        bTempLoad = TRUE;
-                        ApiSetNamespace = (PAPI_SET_NAMESPACE)TempApiSetMap;
-                        ApiSet.Data = TempApiSetMap;
-                    }
-                    else {
-                        // Failed to load file
-                        ErrorCode = WDEP_STATUS_404;
-                        bError = TRUE;
-                        __leave;
+        __try {
+
+            if (params != NULL) {
+                sz = (wcslen(params) + 1) * sizeof(WCHAR);
+                file_name = (PWCH)heap_calloc(NULL, sz);
+                if (file_name != NULL) {
+                    param_length = 0;
+                    if (get_params_option(
+                        params,
+                        L"file",
+                        TRUE,
+                        file_name,
+                        (ULONG)(sz / sizeof(WCHAR)),
+                        &param_length))
+                    {
+                        TempApiSetMap = load_apiset_namespace(
+                            file_name, &hTempModule, &mapSize);
+                        if (TempApiSetMap) {
+                            bTempLoad = TRUE;
+                            ApiSetNamespace = (PAPI_SET_NAMESPACE)TempApiSetMap;
+                        }
+                        else {
+                            ErrorCode = WDEP_STATUS_404;
+                            bError = TRUE;
+                            __leave;
+                        }
                     }
                 }
             }
-        }
 
-        // Use current ApiSet if no temp load
-        if (!bTempLoad) {
-            ApiSetNamespace = (PAPI_SET_NAMESPACE)gsup.ApiSetMap;
-            ApiSet.Data = gsup.ApiSetMap;
-        }
+            if (!bTempLoad) {
+                ApiSetNamespace = (PAPI_SET_NAMESPACE)gsup.ApiSetMap;
+                mapSize = gsup.ApiSetMapSize;
+                if (mapSize == 0) {
+                    mapSize = apiset_map_region_size(gsup.ApiSetMap);
+                }
+            }
 
-        if (!ApiSetNamespace || ApiSet.Data == NULL) {
-            ErrorCode = WDEP_STATUS_404;
+            if (!validate_apiset_namespace(
+                ApiSetNamespace,
+                mapSize,
+                &version,
+                &count,
+                &ErrorCode))
+            {
+                bError = TRUE;
+                __leave;
+            }
+
+        }
+        __except (ex_filter(GetExceptionCode(), GetExceptionInformation())) {
             bError = TRUE;
-            __leave;
-        }
-
-        version = ApiSetNamespace->Version;
-
-        switch (ApiSetNamespace->Version) {
-
-        case API_SET_SCHEMA_VERSION_V2:
-            count = ApiSet.v2->Count;
-            break;
-
-        case API_SET_SCHEMA_VERSION_V4:
-            count = ApiSet.v4->Count;
-            break;
-
-        case API_SET_SCHEMA_VERSION_V6:
-            count = ApiSet.v6->Count;
-            break;
-
-        default:
-            bError = TRUE;
-            ErrorCode = WDEP_STATUS_208;
-            __leave;
+            ErrorCode = WDEP_STATUS_500;
         }
     }
     __finally {
 
-        // Unload temporary module if we loaded one
         if (bTempLoad && hTempModule != NULL) {
             unload_apiset_namespace(hTempModule);
         }
@@ -420,7 +429,7 @@ void cmd_set_apisetmap_src(
 {
     BOOL bResult = FALSE;
     ULONG param_length;
-    SIZE_T sz;
+    SIZE_T sz, newMapSize = 0;
     PWCH file_name = NULL;
     PVOID api_set_namespace;
     HMODULE hModule = NULL;
@@ -439,6 +448,7 @@ void cmd_set_apisetmap_src(
 
         gsup.UseApiSetMapFile = FALSE;
         gsup.ApiSetMap = NtCurrentPeb()->ApiSetMap;
+        gsup.ApiSetMapSize = apiset_map_region_size(gsup.ApiSetMap);
         sendstring_plaintext_no_track(s, WDEP_STATUS_OK);
     }
     else {
@@ -452,10 +462,10 @@ void cmd_set_apisetmap_src(
                 L"file",
                 TRUE,
                 file_name,
-                (ULONG)sz,
+                (ULONG)(sz / sizeof(WCHAR)),
                 &param_length))
             {
-                api_set_namespace = load_apiset_namespace(file_name, &hModule);
+                api_set_namespace = load_apiset_namespace(file_name, &hModule, &newMapSize);
                 if (api_set_namespace) {
                     // Unload previous custom ApiSet if any
                     if (gsup.UseApiSetMapFile && gsup.ApiSetMapModule != NULL) {
@@ -464,6 +474,7 @@ void cmd_set_apisetmap_src(
 
                     gsup.UseApiSetMapFile = TRUE;
                     gsup.ApiSetMap = api_set_namespace;
+                    gsup.ApiSetMapSize = newMapSize;
                     gsup.ApiSetMapModule = hModule;
                     bResult = TRUE;
                 }
@@ -492,55 +503,192 @@ void cmd_resolve_apiset_name(
     _In_ pmodule_ctx context
 )
 {
+    BOOL has_contract = FALSE, sent = FALSE;
+
+    SIZE_T name_length = 0, contract_length = 0;
+    SIZE_T escaped_name_capacity = 0, escaped_contract_capacity = 0;
+    SIZE_T escaped_name_bytes = 0, escaped_contract_bytes = 0;
+    SIZE_T escaped_name_length = 0, escaped_contract_length = 0;
+    SIZE_T response_chars = 0, response_bytes = 0;
+
     LPWSTR resolved_name = NULL, resolved_contract = NULL;
-    PWCH buffer;
-    SIZE_T name_length = 0, contract_length = 0, sz;
+    LPWSTR escaped_name = NULL, escaped_contract = NULL;
+    LPWSTR buffer = NULL;
 
-    resolved_name = resolve_apiset_name(api_set_name,
-        NULL,
-        &name_length,
-        &resolved_contract,
-        &contract_length);
+    do {
 
-    if (resolved_name && name_length) {
+        //
+        // Resolve the API set.
+        //
+        resolved_name = resolve_apiset_name(api_set_name,
+            NULL,
+            &name_length,
+            &resolved_contract,
+            &contract_length);
 
-        sz = (MAX_PATH * sizeof(WCHAR)) + name_length + sizeof(UNICODE_NULL);
-        if (resolved_contract && contract_length) {
-            sz += (MAX_PATH * sizeof(WCHAR)) + contract_length + 64;
+        if (resolved_name == NULL || name_length == 0)
+            break;
+
+        if ((resolved_contract == NULL) != (contract_length == 0))
+            break;
+
+        has_contract = (resolved_contract != NULL);
+
+        //
+        // Calculate the maximum escaped host name buffer size.
+        //
+        if (!checked_mul_add_size(name_length,
+            6,
+            1,
+            &escaped_name_capacity))
+        {
+            break;
         }
-        buffer = (PWCH)heap_calloc(NULL, sz);
-        if (buffer) {
-            if (resolved_contract && contract_length) {
 
-                //
-                // The name was an unversioned api set stem, report the full
-                // versioned contract it was expanded to alongside the host.
-                //
-                if (SUCCEEDED(StringCchPrintf(
-                    buffer, sz / sizeof(WCHAR),
-                    L"%ws{\"path\":\"%ws\",\"contract\":\"%ws\"}\r\n",
-                    WDEP_STATUS_OK, resolved_name, resolved_contract)))
-                {
-                    sendstring_plaintext(s, buffer, context);
-                }
-            }
-            else {
-                if (SUCCEEDED(StringCchPrintf(
-                    buffer, sz / sizeof(WCHAR),
-                    L"%ws{\"path\":\"%ws\"}\r\n",
-                    WDEP_STATUS_OK, resolved_name)))
-                {
-                    sendstring_plaintext(s, buffer, context);
-                }
-            }
-            heap_free(NULL, buffer);
+        if (!checked_mul_add_size(escaped_name_capacity,
+            sizeof(WCHAR),
+            0,
+            &escaped_name_bytes))
+        {
+            break;
         }
+
+        escaped_name = (LPWSTR)heap_calloc(NULL, escaped_name_bytes);
+        if (escaped_name == NULL)
+            break;
+
+        //
+        // Escape the resolved host name.
+        //
+        if (!json_escape_string(resolved_name,
+            escaped_name,
+            escaped_name_capacity,
+            &escaped_name_length))
+        {
+            break;
+        }
+
+        //
+        // Escape the contract name when present.
+        //
+        if (has_contract) {
+
+            if (!checked_mul_add_size(contract_length,
+                6,
+                1,
+                &escaped_contract_capacity))
+            {
+                break;
+            }
+
+            if (!checked_mul_add_size(escaped_contract_capacity,
+                sizeof(WCHAR),
+                0,
+                &escaped_contract_bytes))
+            {
+                break;
+            }
+
+            escaped_contract = (LPWSTR)heap_calloc(NULL, escaped_contract_bytes);
+            if (escaped_contract == NULL)
+                break;
+
+            if (!json_escape_string(resolved_contract,
+                escaped_contract,
+                escaped_contract_capacity,
+                &escaped_contract_length))
+            {
+                break;
+            }
+        }
+
+        //
+        // Calculate the final response buffer size.
+        //
+        response_chars = MAX_PATH;
+
+        if (!checked_add_size(response_chars,
+            escaped_name_capacity,
+            &response_chars))
+        {
+            break;
+        }
+
+        if (has_contract) {
+
+            if (!checked_add_size(response_chars,
+                escaped_contract_capacity,
+                &response_chars))
+            {
+                break;
+            }
+        }
+
+        if (!checked_mul_add_size(response_chars,
+            sizeof(WCHAR),
+            0,
+            &response_bytes))
+        {
+            break;
+        }
+
+        buffer = (LPWSTR)heap_calloc(NULL, response_bytes);
+        if (buffer == NULL)
+            break;
+
+        //
+        // Format and send the response.
+        //
+        if (has_contract) {
+
+            if (SUCCEEDED(StringCchPrintf(buffer,
+                response_chars,
+                L"%ws{\"path\":\"%ws\",\"contract\":\"%ws\"}\r\n",
+                WDEP_STATUS_OK,
+                escaped_name,
+                escaped_contract)))
+            {
+                sendstring_plaintext(s, buffer, context);
+                sent = TRUE;
+            }
+        }
+        else {
+
+            if (SUCCEEDED(StringCchPrintf(buffer,
+                response_chars,
+                L"%ws{\"path\":\"%ws\"}\r\n",
+                WDEP_STATUS_OK,
+                escaped_name)))
+            {
+                sendstring_plaintext(s, buffer, context);
+                sent = TRUE;
+            }
+        }
+
+    } while (FALSE);
+
+    //
+    // Cleanup.
+    //
+    if (buffer)
+        heap_free(NULL, buffer);
+
+    if (escaped_name)
+        heap_free(NULL, escaped_name);
+
+    if (escaped_contract)
+        heap_free(NULL, escaped_contract);
+
+    if (resolved_name)
         heap_free(NULL, resolved_name);
-        if (resolved_contract) {
-            heap_free(NULL, resolved_contract);
-        }
-    }
-    else {
+
+    if (resolved_contract)
+        heap_free(NULL, resolved_contract);
+
+    //
+    // Send an error if no successful response was attempted.
+    //
+    if (!sent) {
         sendstring_plaintext_no_track(s, WDEP_STATUS_500);
     }
 }
@@ -597,12 +745,14 @@ pmodule_ctx cmd_open(
 
         context = (pmodule_ctx)heap_calloc(NULL, sizeof(module_ctx));
         if (context == NULL) {
+            sendstring_plaintext_no_track(s, WDEP_STATUS_500);
             break;
         }
 
         sz = (wcslen(params) + 1) * sizeof(WCHAR);
         file_name = (PWCH)heap_calloc(NULL, sz);
         if (file_name == NULL) {
+            sendstring_plaintext_no_track(s, WDEP_STATUS_500);
             break;
         }
 
@@ -671,6 +821,7 @@ pmodule_ctx cmd_open(
                 wcscpy_s(context->filename, sz / sizeof(WCHAR), file_name);
             }
             else {
+                sendstring_plaintext_no_track(s, WDEP_STATUS_500);
                 break;
             }
 
@@ -682,6 +833,7 @@ pmodule_ctx cmd_open(
                 // Clean up filename if directory alloc fails
                 heap_free(NULL, context->filename);
                 context->filename = NULL;
+                sendstring_plaintext_no_track(s, WDEP_STATUS_500);
                 break;
             }
 
@@ -692,6 +844,9 @@ pmodule_ctx cmd_open(
                 context->dos_hdr = (PIMAGE_DOS_HEADER)context->module;
                 context->nt_file_hdr = (PIMAGE_FILE_HEADER)(context->module + sizeof(DWORD) + context->dos_hdr->e_lfanew);
             }
+        }
+        else {
+            sendstring_plaintext_no_track(s, WDEP_STATUS_400);          
         }
 
     } while (FALSE);

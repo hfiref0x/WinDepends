@@ -162,8 +162,9 @@ void test_api_set()
 {
     PAPI_SET_NAMESPACE ApiSetNamespace;
     HMODULE hModule = NULL;
+    SIZE_T newMapSize = 0;
 
-    ApiSetNamespace = load_apiset_namespace(L"C:\\ApiSetSchema\\apisetschemaV6.dll", &hModule);
+    ApiSetNamespace = load_apiset_namespace(L"C:\\ApiSetSchema\\apisetschemaV6.dll", &hModule, &newMapSize);
     if (ApiSetNamespace) {
         gsup.ApiSetMap = ApiSetNamespace;
     }
@@ -175,7 +176,8 @@ void test_api_set()
     test_api_setV6(ApiSetNamespace);
     FreeLibrary(hModule);
 
-    ApiSetNamespace = load_apiset_namespace(L"C:\\ApiSetSchema\\apisetschemaV4.dll", &hModule);
+    newMapSize = 0;
+    ApiSetNamespace = load_apiset_namespace(L"C:\\ApiSetSchema\\apisetschemaV4.dll", &hModule, &newMapSize);
     if (ApiSetNamespace) {
         gsup.ApiSetMap = ApiSetNamespace;
     }
@@ -187,7 +189,8 @@ void test_api_set()
     test_api_setV4(ApiSetNamespace);
     FreeLibrary(hModule);
 
-    ApiSetNamespace = load_apiset_namespace(L"C:\\ApiSetSchema\\apisetschemaV2.dll", &hModule);
+    newMapSize = 0;
+    ApiSetNamespace = load_apiset_namespace(L"C:\\ApiSetSchema\\apisetschemaV2.dll", &hModule, &newMapSize);
     if (ApiSetNamespace) {
         gsup.ApiSetMap = ApiSetNamespace;
     }

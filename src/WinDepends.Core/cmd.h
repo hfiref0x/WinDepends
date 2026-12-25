@@ -3,7 +3,7 @@
 *
 *  Created on: Aug 30, 2024
 *
-*  Modified on: Dec 20, 2025
+*  Modified on: Dec 25, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -21,7 +21,6 @@ typedef enum {
     ce_imports,
     ce_exports,
     ce_headers,
-    ce_datadirs,
     ce_shutdown,
     ce_exit,
     ce_knowndlls,

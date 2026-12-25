@@ -46,6 +46,7 @@ public static class CPathResolver
     public static string KnownDllsPath32 { get; set; } = string.Empty;
     public static string[] PathEnvironment { get; } =
             (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(";", StringSplitOptions.RemoveEmptyEntries);
+    private static string[] _orderedPathEnvironment = PathEnvironment;
     private static readonly List<string> _knownDllsList = [];
     private static readonly List<string> _knownDlls32List = [];
     private static HashSet<string> _knownDllsSet = new(StringComparer.OrdinalIgnoreCase);
@@ -56,6 +57,59 @@ public static class CPathResolver
     // (when all other resolution methods failed).
     private static readonly Dictionary<string, string> _winsxsSearchPathCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object _winsxsCacheLock = new();
+
+    internal static string[] OrderPathDirectories(IReadOnlyList<string> current, IReadOnlyList<string> preferred)
+    {
+        var available = new Dictionary<string, Queue<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in current)
+        {
+            if (!available.TryGetValue(path, out var entries))
+            {
+                entries = new Queue<string>();
+                available.Add(path, entries);
+            }
+            entries.Enqueue(path);
+        }
+
+        var ordered = new List<string>();
+        var matchedCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (preferred != null)
+        {
+            foreach (string path in preferred)
+            {
+                if (!string.IsNullOrEmpty(path) &&
+                    available.TryGetValue(path, out var entries) && entries.Count > 0)
+                {
+                    ordered.Add(entries.Dequeue());
+                    matchedCounts.TryGetValue(path, out int count);
+                    matchedCounts[path] = count + 1;
+                }
+            }
+        }
+
+        // Reorder only matched slots, leaving newly added PATH entries in place.
+        var result = new string[current.Count];
+        int next = 0;
+        for (int i = 0; i < current.Count; i++)
+        {
+            string path = current[i];
+            if (matchedCounts.TryGetValue(path, out int count) && count > 0)
+            {
+                result[i] = ordered[next++];
+                matchedCounts[path] = count - 1;
+            }
+            else
+            {
+                result[i] = path;
+            }
+        }
+        return result;
+    }
+
+    internal static void ConfigurePathEnvironment(IReadOnlyList<string> preferred)
+    {
+        _orderedPathEnvironment = OrderPathDirectories(PathEnvironment, preferred);
+    }
 
     /// <summary>
     /// Gets or sets the list of known 64-bit DLLs. Setting this property updates the internal lookup cache.
@@ -189,7 +243,7 @@ public static class CPathResolver
     /// <returns>The full path if found, otherwise an empty string.</returns>
     static internal string PathFromEnvironmentPathDirectories(string fileName)
     {
-        foreach (string path in PathEnvironment)
+        foreach (string path in _orderedPathEnvironment)
         {
             string result = CombineAndValidatePath(path, fileName);
             if (!string.IsNullOrEmpty(result))

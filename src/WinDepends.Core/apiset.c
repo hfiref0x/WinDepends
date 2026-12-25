@@ -650,6 +650,9 @@ ApiSetResolveToHostV2(
 
         valueArray = (PAPI_SET_VALUE_ARRAY_V2)((ULONG_PTR)ApiSetNamespace + namespaceEntry->DataOffset);
 
+        if (valueArray->Count == 0) // Empty value array — nothing to resolve to.
+            break;
+
         if (valueArray->Count > 1 && ParentName) {
 
             hostEntry = ApiSetpSearchForApiSetHostV2(valueArray,

@@ -3,11 +3,11 @@
 *
 *  Created on: Jul 8, 2024
 *
-*  Modified on: Nov 08, 2026
+*  Modified on: Dec 25, 2026
 *
 *      Project: WinDepends.Core
 *
-*      Author: WinDepends dev team 
+*      Author: WinDepends dev team
 */
 
 #include "core.h"
@@ -42,7 +42,7 @@ int recvcmd(
     _In_ int buffer_size
 )
 {
-    int	l, p = 0, wp;
+    int l, p = 0, wp;
     wchar_t* ubuf, prev;
 
     memset(buffer, 0, buffer_size);
@@ -111,12 +111,12 @@ DWORD WINAPI client_thread(
 )
 {
     int         rcv_buffer_size = (sizeof(wchar_t) * 65536) + 4096;
-    wchar_t*    rcvbuf = NULL, * cmd, * params;
+    wchar_t* rcvbuf = NULL, * cmd, * params;
     HANDLE      hheap = NULL;
     WCHAR       hello_msg[200];
 
     // Variable used to hold module context data.
-    module_ctx  *pmctx = NULL;
+    module_ctx* pmctx = NULL;
 
     SOCKET s;
     PSERVER_CONTEXT server_ctx;
@@ -126,9 +126,9 @@ DWORD WINAPI client_thread(
     s = thread_param->client_socket;
     server_ctx = thread_param->server_ctx;
     heap_free(NULL, thread_param);
-   
-    StringCchPrintf(hello_msg, 
-        ARRAYSIZE(hello_msg), 
+
+    StringCchPrintf(hello_msg,
+        ARRAYSIZE(hello_msg),
         L"WinDepends.Core %u.%u.%u.%u built at %S\r\n",
         WINDEPENDS_SERVER_MAJOR_VERSION,
         WINDEPENDS_SERVER_MINOR_VERSION,
@@ -142,7 +142,7 @@ DWORD WINAPI client_thread(
         hheap = HeapCreate(0, (SIZE_T)(256 * 1024), 0);
         if (!hheap)
             break;
-        
+
         rcvbuf = HeapAlloc(hheap, 0, rcv_buffer_size);
         while (rcvbuf)
         {
@@ -150,7 +150,7 @@ DWORD WINAPI client_thread(
                 break;
 
             cmd = rcvbuf;
-            while ((*cmd != L'\0') && (isalpha(*cmd) == 0))
+            while ((*cmd != L'\0') && (is_ascii_alpha_w(*cmd) == 0))
                 ++cmd;
 
             params = cmd;
@@ -173,11 +173,20 @@ DWORD WINAPI client_thread(
                 //
                 // Open module file for analysis and allocate designated context.
                 //
-            case ce_open:                
+            case ce_open:
                 if (params != NULL) {
-                    if (pmctx != NULL) 
+                    //
+                    // Release previous context if any.
+                    //
+                    if (pmctx != NULL)
                         cmd_close(pmctx);
                     pmctx = cmd_open(s, params);
+                }
+                else {
+                    //
+                    // This call expects parameters to be non null, report invalid parameters to the client.
+                    //
+                    sendstring_plaintext_no_track(s, WDEP_STATUS_400);
                 }
                 break;
 
@@ -189,11 +198,14 @@ DWORD WINAPI client_thread(
                     cmd_close(pmctx);
                     pmctx = NULL;
                 }
+                else {
+                    sendstring_plaintext_no_track(s, WDEP_STATUS_501);
+                }
                 break;
 
-               //
-               // Get module PE headers.
-               //
+                //
+                // Get module PE headers.
+                //
             case ce_headers:
                 get_headers(s, pmctx);
                 break;
@@ -210,13 +222,6 @@ DWORD WINAPI client_thread(
                 //
             case ce_exports:
                 get_exports(s, pmctx);
-                break;
-
-                //
-                // Get module PE data directories.
-                //
-            case ce_datadirs:
-                get_datadirs(s, pmctx);
                 break;
 
                 //
@@ -258,11 +263,19 @@ DWORD WINAPI client_thread(
                 // Resolve apiset contract filename.
                 //
             case ce_apisetresolve:
-                if (params && pmctx) {
-                    cmd_resolve_apiset_name(s, params, pmctx);
+                if (params != NULL) {
+                    if (pmctx != NULL) {
+                        cmd_resolve_apiset_name(s, params, pmctx);
+                    }
+                    else {
+                        sendstring_plaintext_no_track(s, WDEP_STATUS_501);
+                    }
+                }
+                else {
+                    sendstring_plaintext_no_track(s, WDEP_STATUS_400);
                 }
                 break;
-            
+
                 //
                 // Select source of apiset map (peb or file).
                 //
@@ -281,7 +294,7 @@ DWORD WINAPI client_thread(
 
         }
 
-recv_loop_end:
+    recv_loop_end:
 
         break;
     };
@@ -320,7 +333,7 @@ recv_loop_end:
 */
 void socket_set_keepalive(
     _In_ SOCKET s
-) 
+)
 {
     int opt;
     DWORD bytesReturned;
@@ -379,13 +392,21 @@ void connect_loop(
         memset(&client_saddr, 0, sizeof(client_saddr));
         inaddr_size = sizeof(client_saddr);
         client_socket = accept(ctx->app_socket, (struct sockaddr*)&client_saddr, &inaddr_size);
-        if (client_socket == INVALID_SOCKET)
+        if (client_socket == INVALID_SOCKET) {
+            //
+            // Log the WSA error and sleep briefly before retrying.
+            //
+            printf("accept failed, WSA error %d\r\n", WSAGetLastError());
+            if (InterlockedCompareExchange(&ctx->shutdown, 0, 0) == 0)
+                Sleep(50);
             continue;
+        }
 
         InterlockedIncrement64(&ctx->sockets_created);
-
+        //
         // Reserve a client slot before creating the worker. The reservation
         // prevents concurrent accepts from exceeding APP_MAXUSERS.
+        //
         activeCount = InterlockedIncrement(&ctx->threads);
         if (activeCount > APP_MAXUSERS) {
             InterlockedDecrement(&ctx->threads);

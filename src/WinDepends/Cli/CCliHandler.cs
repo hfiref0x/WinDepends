@@ -391,6 +391,7 @@ public static class CCliHandler
 
             CPathResolver.UserDirectoriesUM = config.UserSearchOrderDirectoriesUM;
             CPathResolver.UserDirectoriesKM = config.UserSearchOrderDirectoriesKM;
+            CPathResolver.ConfigurePathEnvironment(config.EnvironmentPathDirectoriesOrder);
 
             var session = new CDepends(options.InputFile);
             var rootModule = session.RootModule;

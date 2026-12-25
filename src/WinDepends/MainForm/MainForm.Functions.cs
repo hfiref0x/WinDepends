@@ -138,8 +138,8 @@ public partial class MainForm
             return function.RawName;
         }
 
-        return viewUndecorated && function.IsNameDecorated() ? 
-            function.UndecorateFunctionName(symbolResolver) : 
+        return viewUndecorated && function.IsNameDecorated() ?
+            function.UndecorateFunctionName(symbolResolver) :
             function.RawName;
     }
 
@@ -237,7 +237,7 @@ public partial class MainForm
                     {
                         function.IsNameFromSymbols = true;
                         function.RawName = symName;
-                        functionName = TryUndecorateFunction(_symbolResolver,_configuration.ViewUndecorated, function);
+                        functionName = TryUndecorateFunction(_symbolResolver, _configuration.ViewUndecorated, function);
                     }
                 }
             }

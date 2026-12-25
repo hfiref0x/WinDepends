@@ -17,7 +17,6 @@
 *
 *******************************************************************************/
 
-using System.Configuration;
 using System.Runtime.InteropServices;
 
 namespace WinDepends;

@@ -39,25 +39,6 @@ public class CCoreException
 }
 
 /// <summary>
-/// Represents a PE data directory entry.
-/// </summary>
-[DataContract]
-public class CCoreDirectoryEntry
-{
-    /// <summary>
-    /// Virtual address of the directory entry.
-    /// </summary>
-    [DataMember(Name = "vaddress")]
-    public UInt32 VirtualAddress { get; set; }
-
-    /// <summary>
-    /// Size of the directory entry.
-    /// </summary>
-    [DataMember(Name = "size")]
-    public UInt32 Size { get; set; }
-}
-
-/// <summary>
 /// Represents Apiset namespace information (version and count).
 /// </summary>
 [DataContract]

@@ -65,7 +65,7 @@ public class CDepends
     public CDepends(CModule module)
     {
         ArgumentNullException.ThrowIfNull(module);
-        
+
         RootModule = module;
     }
 }

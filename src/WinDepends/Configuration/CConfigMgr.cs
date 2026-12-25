@@ -1,12 +1,12 @@
 ﻿/*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2024 - 2026
+*  (C) COPYRIGHT AUTHORS, 2024 - 2027
 *
 *  TITLE:       CCONFIGMGR.CS
 *
-*  VERSION:     1.00
+*  VERSION:     1.01
 *
-*  DATE:        16 Jul 2026
+*  DATE:        25 Dec 2026
 *
 * THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
 * ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED
@@ -106,6 +106,8 @@ public class CConfiguration
     [DataMember]
     public List<string> UserSearchOrderDirectoriesKM { get; set; }
     [DataMember]
+    public List<string> EnvironmentPathDirectoriesOrder { get; set; }
+    [DataMember]
     public List<string> MRUList { get; set; }
     [DataMember]
     public int WindowLeft { get; set; }
@@ -201,6 +203,7 @@ public class CConfiguration
         SearchOrderListKM = new List<SearchOrderType>(other.SearchOrderListKM ?? DefaultSearchOrderKM);
         UserSearchOrderDirectoriesUM = new List<string>(other.UserSearchOrderDirectoriesUM ?? []);
         UserSearchOrderDirectoriesKM = new List<string>(other.UserSearchOrderDirectoriesKM ?? []);
+        EnvironmentPathDirectoriesOrder = new List<string>(other.EnvironmentPathDirectoriesOrder ?? []);
         MRUList = new List<string>(other.MRUList ?? []);
         ModulesColumnWidths = new List<int>(other.ModulesColumnWidths ?? []);
         ImportsColumnWidths = new List<int>(other.ImportsColumnWidths ?? []);
@@ -254,6 +257,7 @@ public class CConfiguration
 
             SearchOrderListKM = new List<SearchOrderType>(DefaultSearchOrderKM);
             UserSearchOrderDirectoriesKM = [];
+            EnvironmentPathDirectoriesOrder = [];
 
             ModulesColumnWidths = [];
             ImportsColumnWidths = [];
@@ -309,6 +313,7 @@ static class CConfigManager
             confObj.ModulesColumnWidths ??= [];
             confObj.ImportsColumnWidths ??= [];
             confObj.ExportsColumnWidths ??= [];
+            confObj.EnvironmentPathDirectoriesOrder ??= [];
 
             return confObj;
         }

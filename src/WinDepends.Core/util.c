@@ -3,7 +3,7 @@
 *
 *  Created on: Aug 04, 2024
 *
-*  Modified on: Dec 23, 2026
+*  Modified on: Dec 25, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -147,7 +147,7 @@ int ex_filter_dbg(
     _In_ struct _EXCEPTION_POINTERS* ep
 )
 {
-    if (code == EXCEPTION_ACCESS_VIOLATION)
+    if (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_IN_PAGE_ERROR)
     {
         ex_write_dump(ep, fileName);
         return EXCEPTION_EXECUTE_HANDLER;
@@ -165,7 +165,7 @@ int ex_filter(
 {
     UNREFERENCED_PARAMETER(ep);
 
-    if (code == EXCEPTION_ACCESS_VIOLATION)
+    if (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_IN_PAGE_ERROR)
     {
         return EXCEPTION_EXECUTE_HANDLER;
     }
@@ -551,10 +551,11 @@ BOOL build_knowndlls_list(
 */
 PVOID load_apiset_namespace(
     _In_ LPCWSTR apiset_schema_dll,
-    _Out_opt_ HMODULE* phModule
+    _Out_opt_ HMODULE* phModule,
+    _Out_opt_ PSIZE_T pdata_size
 )
 {
-    ULONG dataSize = 0;
+    ULONG dataSize = 0, viewSize = 0;
     UINT i;
     HMODULE hApiSetDll;
 
@@ -563,12 +564,17 @@ PVOID load_apiset_namespace(
     PBYTE baseAddress;
     PBYTE dataPtr = NULL;
 
+    MEMORY_BASIC_INFORMATION mbi;
+
 #ifndef _WIN64
     PVOID oldValue;
 #endif
 
     if (phModule) {
         *phModule = NULL;
+    }
+    if (pdata_size) {
+        *pdata_size = 0;
     }
 
 #ifndef _WIN64
@@ -581,6 +587,10 @@ PVOID load_apiset_namespace(
 
         ntHeaders = gsup.RtlImageNtHeader(baseAddress);
 
+        if (VirtualQuery(baseAddress, &mbi, sizeof(mbi)) == sizeof(mbi)) {
+            viewSize = (ULONG)mbi.RegionSize;   
+        }
+
         __try {
 
             sectionTableEntry = IMAGE_FIRST_SECTION(ntHeaders);
@@ -591,6 +601,13 @@ PVOID load_apiset_namespace(
                     sizeof(API_SET_SECTION_NAME)) == 0)
                 {
                     dataSize = sectionTableEntry->SizeOfRawData;
+
+                    if (viewSize == 0 ||
+                        sectionTableEntry->PointerToRawData >= viewSize ||
+                        dataSize > viewSize - sectionTableEntry->PointerToRawData)
+                    {
+                        break;
+                    }
 
                     dataPtr = (PBYTE)RtlOffsetToPointer(
                         baseAddress,
@@ -619,6 +636,9 @@ PVOID load_apiset_namespace(
             if (phModule) {
                 *phModule = hApiSetDll;
             }
+            if (pdata_size) {
+                *pdata_size = dataSize;
+            }
         }
     }
 
@@ -643,6 +663,175 @@ VOID unload_apiset_namespace(
 {
     if (hModule != NULL) {
         FreeLibrary(hModule);
+    }
+}
+
+/*
+* validate_apiset_namespace
+*
+* Purpose:
+* 
+* Structural validation of an ApiSet namespace header against the actual
+* per-schema layout (see apisetx.h). Reads only fixed header fields; never
+* follows a namespace-internal offset pointer. Returns TRUE on success and
+* fills *version / *count.
+*
+* On failure *error is set to:
+*   WDEP_STATUS_404  map is NULL
+*   WDEP_STATUS_208  unknown schema version
+*   WDEP_STATUS_500  truncated / inconsistent header
+*
+* cb may be 0 (size unknown); in that case only the schema version and the
+* presence of the required header fields are checked, and callers must rely
+* on the SEH net for anything deeper.
+*/
+BOOL validate_apiset_namespace(
+    _In_opt_ PVOID map,
+    _In_ SIZE_T cb,
+    _Out_ PULONG version,
+    _Out_ PULONG count,
+    _Out_ LPCWSTR* error
+)
+{
+    ULONG v;
+
+    *version = 0;
+    *count = 0;
+    *error = NULL;
+
+    if (map == NULL) {
+        *error = WDEP_STATUS_404;
+        return FALSE;
+    }
+
+    // The base API_SET_NAMESPACE is just { ULONG Version; }. If cb is known
+    // and too small even for that, nothing can be trusted.
+    if (cb != 0 && cb < sizeof(API_SET_NAMESPACE)) {
+        *error = WDEP_STATUS_500;
+        return FALSE;
+    }
+
+    v = ((PAPI_SET_NAMESPACE)map)->Version;
+
+    switch (v) {
+
+    case API_SET_SCHEMA_VERSION_V2: {
+        PAPI_SET_NAMESPACE_ARRAY_V2 ns = (PAPI_SET_NAMESPACE_ARRAY_V2)map;
+        SIZE_T headerSize = FIELD_OFFSET(API_SET_NAMESPACE_ARRAY_V2, Array);
+
+        if (cb != 0) {
+            if (cb < headerSize) {
+                *error = WDEP_STATUS_500;
+                return FALSE;
+            }
+            if (ns->Count > (SIZE_T)-1 / sizeof(API_SET_NAMESPACE_ENTRY_V2) ||
+                (SIZE_T)ns->Count * sizeof(API_SET_NAMESPACE_ENTRY_V2) > cb - headerSize)
+            {
+                *error = WDEP_STATUS_500;
+                return FALSE;
+            }
+        }
+
+        *version = v;
+        *count = ns->Count;
+        return TRUE;
+    }
+
+    case API_SET_SCHEMA_VERSION_V4: {
+        PAPI_SET_NAMESPACE_ARRAY_V4 ns = (PAPI_SET_NAMESPACE_ARRAY_V4)map;
+        SIZE_T headerSize = FIELD_OFFSET(API_SET_NAMESPACE_ARRAY_V4, Array);
+        SIZE_T bound;
+
+        if (cb != 0) {
+            if (cb < headerSize) {
+                *error = WDEP_STATUS_500;
+                return FALSE;
+            }
+            // V4 carries an authoritative Size. It must be at least the
+            // header and must fit in the mapping; use min(Size, cb).
+            if (ns->Size < headerSize || (SIZE_T)ns->Size > cb) {
+                *error = WDEP_STATUS_500;
+                return FALSE;
+            }
+            bound = ns->Size;
+
+            if (ns->Count > (SIZE_T)-1 / sizeof(API_SET_NAMESPACE_ENTRY_V4) ||
+                (SIZE_T)ns->Count * sizeof(API_SET_NAMESPACE_ENTRY_V4)
+                    > bound - headerSize)
+            {
+                *error = WDEP_STATUS_500;
+                return FALSE;
+            }
+        }
+
+        *version = v;
+        *count = ns->Count;
+        return TRUE;
+    }
+
+    case API_SET_SCHEMA_VERSION_V6: {
+        PAPI_SET_NAMESPACE_V6 ns = (PAPI_SET_NAMESPACE_V6)map;
+        SIZE_T headerSize = sizeof(API_SET_NAMESPACE_V6);
+        SIZE_T bound;
+
+        if (cb != 0) {
+            if (cb < headerSize) {
+                *error = WDEP_STATUS_500;
+                return FALSE;
+            }
+            if (ns->Size < headerSize || (SIZE_T)ns->Size > cb) {
+                *error = WDEP_STATUS_500;
+                return FALSE;
+            }
+            bound = ns->Size;
+
+            if (ns->Count > 0) {
+                //
+                // Namespace entries live at NamespaceEntryOffset, not inline.
+                //
+                if (ns->NamespaceEntryOffset < headerSize ||
+                    (SIZE_T)ns->NamespaceEntryOffset > bound)
+                {
+                    *error = WDEP_STATUS_500;
+                    return FALSE;
+                }
+                if (ns->Count > (SIZE_T)-1 / sizeof(API_SET_NAMESPACE_ENTRY_V6) ||
+                    (SIZE_T)ns->Count * sizeof(API_SET_NAMESPACE_ENTRY_V6)
+                        > bound - ns->NamespaceEntryOffset)
+                {
+                    *error = WDEP_STATUS_500;
+                    return FALSE;
+                }
+
+                //
+                // Hash table has Count entries of ULONG64 (see API_SET_HASH_ENTRY_V6 macro; sizeof(API_SET_HASH_ENTRY_V6) == sizeof(ULONG64)).
+                //
+                if (ns->NamespaceHashesOffset < headerSize ||
+                    (SIZE_T)ns->NamespaceHashesOffset > bound)
+                {
+                    *error = WDEP_STATUS_500;
+                    return FALSE;
+                }
+                if (ns->Count > (SIZE_T)-1 / sizeof(ULONG64) ||
+                    (SIZE_T)ns->Count * sizeof(ULONG64) > bound - ns->NamespaceHashesOffset)
+                {
+                    *error = WDEP_STATUS_500;
+                    return FALSE;
+                }
+            }
+        }
+
+        *version = v;
+        *count = ns->Count;
+        return TRUE;
+    }
+
+    default:
+        //
+        // Everything else including private V3 version is not handled.
+        //
+        *error = WDEP_STATUS_208;
+        return FALSE;
     }
 }
 
@@ -718,6 +907,42 @@ void utils_init()
 
 }
 
+_Success_(return != FALSE)
+BOOL checked_add_size(
+    _In_ SIZE_T a,
+    _In_ SIZE_T b,
+    _Out_ SIZE_T* result
+)
+{
+    if (result == NULL || a > ((SIZE_T)-1) - b)
+        return FALSE;
+
+    *result = a + b;
+
+    return TRUE;
+}
+
+_Success_(return != FALSE)
+BOOL checked_mul_add_size(
+    _In_ SIZE_T value,
+    _In_ SIZE_T multiplier,
+    _In_ SIZE_T extra,
+    _Out_ SIZE_T* result
+)
+{
+    SIZE_T product;
+
+    if (result == NULL ||
+        (multiplier != 0 && value > ((SIZE_T)-1) / multiplier))
+    {
+        return FALSE;
+    }
+
+    product = value * multiplier;
+
+    return checked_add_size(product, extra, result);
+}
+
 /*
 * resolve_apiset_name
 *
@@ -735,121 +960,231 @@ LPWSTR resolve_apiset_name(
     _Out_opt_ SIZE_T * resolved_contract_length
 )
 {
-    NTSTATUS Status = STATUS_NOT_FOUND;
-    PAPI_SET_NAMESPACE ApiSetNamespace;
-    UNICODE_STRING Name, ParentName, ResolvedName, ContractName;
-    LPWSTR ResolvedNameBuffer, ContractNameBuffer;
-    SIZE_T NameBufferSize, ContractBufferSize;
+    BOOL success = FALSE;
+
+    NTSTATUS status = STATUS_NOT_FOUND;
+    ULONG namespace_version = 0;
+
+    SIZE_T name_buffer_size = 0, contract_buffer_size = 0;
+    SIZE_T resolved_name_chars = 0, contract_name_chars = 0;
+
+    PAPI_SET_NAMESPACE api_set_namespace = NULL;
+
+    LPWSTR resolved_name_buffer = NULL, contract_name_buffer = NULL;
+    LPWSTR result = NULL;
+
+    UNICODE_STRING name_us, parent_name_us, resolved_name_us, contract_name_us;
+
+    if (name_length == NULL)
+        return NULL;
 
     __try {
 
+        //
+        // Initialize output parameters.
+        //
         *name_length = 0;
+
         if (resolved_contract_name)
             *resolved_contract_name = NULL;
+
         if (resolved_contract_length)
             *resolved_contract_length = 0;
 
-        if (gsup.Initialized == FALSE) {
-            return NULL;
-        }
-        RtlInitEmptyUnicodeString(&ParentName, NULL, 0);
-        gsup.RtlInitUnicodeString(&Name, apiset_name);
-        if (parent_name) {
-            gsup.RtlInitUnicodeString(&ParentName, parent_name);
-        }
-
-        ApiSetNamespace = (PAPI_SET_NAMESPACE)gsup.ApiSetMap;
-        RtlInitEmptyUnicodeString(&ResolvedName, NULL, 0);
-        RtlInitEmptyUnicodeString(&ContractName, NULL, 0);
-
-        switch (ApiSetNamespace->Version) {
-
-        case API_SET_SCHEMA_VERSION_V2:
-            Status = ApiSetResolveToHostV2(ApiSetNamespace, &Name, (parent_name != NULL) ? &ParentName : NULL, &ResolvedName);
-            break;
-
-        case API_SET_SCHEMA_VERSION_V4:
-            Status = ApiSetResolveToHostV4(ApiSetNamespace, &Name, (parent_name != NULL) ? &ParentName : NULL, &ResolvedName);
-            break;
-
-        case API_SET_SCHEMA_VERSION_V6:
-            Status = ApiSetResolveToHostV6(ApiSetNamespace, &Name, (parent_name != NULL) ? &ParentName : NULL, &ResolvedName);
-            break;
-
-        default:
-            break;
-        }
-
-        if (!NT_SUCCESS(Status) && ApiSetNamespace->Version == API_SET_SCHEMA_VERSION_V6) {
+        do {
 
             //
-            // Unversioned api set stem: match it against the schema and expand
-            // to the full versioned contract, then resolve that contract host.
+            // Validate initialization state.
             //
-            Status = ApiSetpExpandApiSetStemV6(ApiSetNamespace,
-                &Name,
-                (parent_name != NULL) ? &ParentName : NULL,
-                &ContractName,
-                &ResolvedName);
-        }
-
-        if (NT_SUCCESS(Status) && ResolvedName.Length) {
-
-            NameBufferSize = ResolvedName.Length + sizeof(UNICODE_NULL);
-            ResolvedNameBuffer = (LPWSTR)heap_calloc(NULL, NameBufferSize);
-            if (ResolvedNameBuffer) {
-
-                if (S_OK == StringCbCopyN(ResolvedNameBuffer,
-                    NameBufferSize,
-                    ResolvedName.Buffer,
-                    ResolvedName.Length))
-                {
-                    *name_length = ResolvedName.Length;
-
-                    if (resolved_contract_name &&
-                        ContractName.Length)
-                    {
-                        ContractBufferSize = ContractName.Length + sizeof(UNICODE_NULL);
-                        ContractNameBuffer = (LPWSTR)heap_calloc(NULL, ContractBufferSize);
-                        if (ContractNameBuffer) {
-
-                            if (S_OK == StringCbCopyN(ContractNameBuffer,
-                                ContractBufferSize,
-                                ContractName.Buffer,
-                                ContractName.Length))
-                            {
-                                *resolved_contract_name = ContractNameBuffer;
-                                if (resolved_contract_length)
-                                    *resolved_contract_length = ContractName.Length;
-                                return ResolvedNameBuffer;
-                            }
-
-                            heap_free(NULL, ContractNameBuffer);
-                        }
-
-                        //
-                        // Contract allocation failed; the host name is still valid.
-                        //
-                    }
-
-                    return ResolvedNameBuffer;
-                }
-                else {
-                    heap_free(NULL, ResolvedNameBuffer);
-                    return NULL;
-                }
-
+            if (!apiset_name ||
+                !gsup.Initialized ||
+                !gsup.ApiSetMap ||
+                !gsup.RtlInitUnicodeString)
+            {
+                break;
             }
-        }
+
+            api_set_namespace = (PAPI_SET_NAMESPACE)gsup.ApiSetMap;
+            namespace_version = api_set_namespace->Version;
+
+            //
+            // Initialize input strings.
+            //
+            RtlInitEmptyUnicodeString(&parent_name_us, NULL, 0);
+            gsup.RtlInitUnicodeString(&name_us, apiset_name);
+            if (parent_name) {
+                gsup.RtlInitUnicodeString(&parent_name_us, parent_name);
+            }
+
+            //
+            // Initialize output strings.
+            //
+            RtlInitEmptyUnicodeString(&resolved_name_us, NULL, 0);
+            RtlInitEmptyUnicodeString(&contract_name_us, NULL, 0);
+
+            //
+            // Resolve the API set according to the namespace version.
+            //
+            switch (namespace_version) {
+
+            case API_SET_SCHEMA_VERSION_V2:
+
+                status = ApiSetResolveToHostV2(
+                    api_set_namespace,
+                    &name_us,
+                    (parent_name != NULL) ? &parent_name_us : NULL,
+                    &resolved_name_us);
+
+                break;
+
+            case API_SET_SCHEMA_VERSION_V4:
+
+                status = ApiSetResolveToHostV4(
+                    api_set_namespace,
+                    &name_us,
+                    (parent_name != NULL) ? &parent_name_us : NULL,
+                    &resolved_name_us);
+
+                break;
+
+            case API_SET_SCHEMA_VERSION_V6:
+
+                status = ApiSetResolveToHostV6(
+                    api_set_namespace,
+                    &name_us,
+                    (parent_name != NULL) ? &parent_name_us : NULL,
+                    &resolved_name_us);
+
+                break;
+
+            default:
+                break;
+            }
+
+            //
+            // Handle an unversioned API set stem.
+            //
+            if (!NT_SUCCESS(status) &&
+                namespace_version == API_SET_SCHEMA_VERSION_V6)
+            {
+                status = ApiSetpExpandApiSetStemV6(
+                    api_set_namespace,
+                    &name_us,
+                    (parent_name != NULL) ? &parent_name_us : NULL,
+                    &contract_name_us,
+                    &resolved_name_us);
+            }
+
+            //
+            // Validate the resolved host name.
+            //
+            if (!NT_SUCCESS(status) ||
+                resolved_name_us.Buffer == NULL ||
+                resolved_name_us.Length == 0 ||
+                (resolved_name_us.Length % sizeof(WCHAR)) != 0)
+            {
+                break;
+            }
+
+            resolved_name_chars = resolved_name_us.Length / sizeof(WCHAR);
+
+            //
+            // Allocate and copy the resolved host name.
+            //
+            if (!checked_add_size(
+                resolved_name_us.Length,
+                sizeof(WCHAR),
+                &name_buffer_size))
+            {
+                break;
+            }
+
+            resolved_name_buffer = (LPWSTR)heap_calloc(NULL, name_buffer_size);
+            if (resolved_name_buffer == NULL)
+                break;
+
+            RtlCopyMemory(resolved_name_buffer,
+                resolved_name_us.Buffer,
+                resolved_name_us.Length);
+
+            resolved_name_buffer[resolved_name_chars] = UNICODE_NULL;
+
+            //
+            // Copy the expanded contract name when requested.
+            //
+            // Contract allocation failure is NOT fatal: the host name
+            // remains valid and is returned without a contract. On any
+            // contract failure contract_name_buffer stays NULL and the
+            // caller receives NULL / 0 for the contract out-params.
+            //
+            if (resolved_contract_name && contract_name_us.Length) {
+
+                if (contract_name_us.Buffer != NULL &&
+                    (contract_name_us.Length % sizeof(WCHAR)) == 0)
+                {
+                    contract_name_chars = contract_name_us.Length / sizeof(WCHAR);
+
+                    if (checked_add_size(contract_name_us.Length,
+                        sizeof(WCHAR),
+                        &contract_buffer_size))
+                    {
+                        contract_name_buffer = (LPWSTR)heap_calloc(NULL, contract_buffer_size);
+                        if (contract_name_buffer != NULL) {
+
+                            RtlCopyMemory(contract_name_buffer,
+                                contract_name_us.Buffer,
+                                contract_name_us.Length);
+
+                            contract_name_buffer[contract_name_chars] = UNICODE_NULL;
+                        }
+                    }
+                }
+            }
+
+            //
+            // Publish output lengths after all required allocations
+            // and copies have completed successfully.
+            //
+            *name_length = resolved_name_chars;
+
+            if (resolved_contract_name && contract_name_buffer != NULL) {
+
+                if (resolved_contract_length) {
+                    *resolved_contract_length = contract_name_chars;
+                }
+
+                *resolved_contract_name = contract_name_buffer;
+                contract_name_buffer = NULL;
+            }
+
+            result = resolved_name_buffer;
+            resolved_name_buffer = NULL;
+
+            success = TRUE;
+
+        } while (FALSE);
 
     }
-    __except (ex_filter(GetExceptionCode(), GetExceptionInformation())) {
-        printf("exception in resolve_apiset_name\r\n");
+    __except (ex_filter(
+        GetExceptionCode(),
+        GetExceptionInformation()))
+    {
+        success = FALSE;
     }
 
-    return NULL;
+    //
+    // Cleanup.
+    //
+    if (resolved_name_buffer) {
+        heap_free(NULL, resolved_name_buffer);
+    }
+
+    if (contract_name_buffer) {
+        heap_free(NULL, contract_name_buffer);
+    }
+
+    return success ? result : NULL;
 }
-
 
 /*
 * get_manifest_base64

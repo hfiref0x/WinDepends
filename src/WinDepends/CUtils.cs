@@ -252,6 +252,17 @@ public static class CUtils
     }
 
     /// <summary>
+    /// Determines whether a module name represents an API Set contract of EXT type.
+    /// </summary>
+    /// <param name="moduleName"></param>
+    /// <returns></returns>
+    public static bool IsModuleNameApiSetContractExt(string moduleName)
+    {
+        return (moduleName?.Length >= 4 &&
+             moduleName.StartsWith("EXT-", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// Check file association in Windows Registry
     /// </summary>
     /// <param name="extension"></param>

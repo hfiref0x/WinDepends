@@ -3,16 +3,22 @@
 *
 *  Created on: Aug 04, 2024
 *
-*  Modified on: Dec 25, 2026
+*  Modified on: Dec 30, 2026
 *
 *      Project: WinDepends.Core
 *
 *      Author: WinDepends dev team
 */
 
-#include "core.h"
+#include "global.h"
 
 SUP_CONTEXT gsup;
+
+// Debug indicators.
+int g_failures = 0;
+int g_live = 0;
+int g_allocs = 0;
+int g_failAt = 0;
 
 typedef BOOL(WINAPI* pfnMiniDumpWriteDump)(
     _In_ HANDLE hProcess,
@@ -178,14 +184,28 @@ int ex_filter(
 LPVOID heap_calloc(_In_opt_ HANDLE heap, _In_ SIZE_T size)
 {
     HANDLE hHeap = (heap == NULL) ? GetProcessHeap() : heap;
+    LPVOID p;
 
-    return HeapAlloc(hHeap, HEAP_ZERO_MEMORY, size);
+#ifdef _DEBUG
+    if (++g_allocs == g_failAt)
+        return NULL;
+#endif
+
+    p = HeapAlloc(hHeap, HEAP_ZERO_MEMORY, size);
+
+#ifdef _DEBUG
+    if (p)
+        ++g_live;
+#endif
+    return p;
 }
 
 BOOL heap_free(_In_opt_ HANDLE heap, _In_ LPVOID memory)
 {
     HANDLE hHeap = (heap == NULL) ? GetProcessHeap() : heap;
-
+#ifdef _DEBUG
+    --g_live;
+#endif
     return HeapFree(hHeap, 0, memory);
 }
 

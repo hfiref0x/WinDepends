@@ -259,6 +259,7 @@
       <BrowseInformation>true</BrowseInformation>
       <CompileAs>CompileAsC</CompileAs>
       <EnablePREfast>true</EnablePREfast>
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -295,6 +296,7 @@
       <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <ControlFlowGuard>Guard</ControlFlowGuard>
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -335,6 +337,7 @@
       <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <ControlFlowGuard>Guard</ControlFlowGuard>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(SolutionDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -364,19 +367,20 @@
     <ClCompile Include="main.c" />
     <ClCompile Include="mlist.c" />
     <ClCompile Include="pe32plus.c" />
-    <ClCompile Include="tests.c" />
+    <ClCompile Include="tests\test_apiset.c" />
+    <ClCompile Include="tests\test_mlist.c" />
     <ClCompile Include="util.c" />
     <ClCompile Include="vsverinfo.c" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="apisetx.h" />
     <ClInclude Include="cmd.h" />
-    <ClInclude Include="core.h" />
+    <ClInclude Include="global.h" />
     <ClInclude Include="mlist.h" />
     <ClInclude Include="ntdll.h" />
     <ClInclude Include="pe32plus.h" />
     <ClInclude Include="resource.h" />
-    <ClInclude Include="tests.h" />
+    <ClInclude Include="tests\tests.h" />
     <ClInclude Include="util.h" />
     <ClInclude Include="vsverinfo.h" />
   </ItemGroup>

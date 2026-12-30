@@ -3,7 +3,7 @@
 *
 *  Created on: Jul 11, 2024
 *
-*  Modified on: Nov 25, 2026
+*  Modified on: Dec 30, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -15,7 +15,7 @@
 #ifndef _PE32PLUS_H_
 #define _PE32PLUS_H_
 
-#include "core.h"
+#include "global.h"
 
 #define PAGE_SIZE 4096
 
@@ -83,11 +83,6 @@ LPBYTE pe32open(
 );
 
 BOOL get_headers(
-    _In_ SOCKET s,
-    _In_opt_ pmodule_ctx context
-);
-
-BOOL get_datadirs(
     _In_ SOCKET s,
     _In_opt_ pmodule_ctx context
 );

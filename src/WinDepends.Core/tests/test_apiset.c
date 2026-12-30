@@ -1,16 +1,19 @@
 /*
-*  File: tests.c
+*  File: test_apiset.c
 *
 *  Created on: Mar 07, 2025
 *
-*  Modified on: Dec 24, 2026
+*  Modified on: Dec 25, 2026
 *
 *      Project: WinDepends.Core
 *
 *      Author: WinDepends dev team
+* 
+*   Standalone unit tests for apiset resolution.
+* 
 */
 
-#include "core.h"
+#include "tests.h"
 
 void test_api_setV6(PAPI_SET_NAMESPACE ApiSetNamespace)
 {

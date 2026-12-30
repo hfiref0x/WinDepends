@@ -386,11 +386,13 @@ internal sealed class CDependsAnalysisService
                 _canonicalModules.TryAdd(module.FileName, module);
             }
 
+            //FIXME
             if (parentModule != null &&
                 module.IsForward &&
                 module.FileNotFound)
             {
-                parentModule.OtherErrorsPresent = true;
+                if (!CUtils.IsModuleNameApiSetContractExt(module.RawFileName))
+                    parentModule.OtherErrorsPresent = true;
             }
 
             module.Depth = depth;

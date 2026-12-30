@@ -10,7 +10,7 @@
 *      Author: WinDepends dev team
 */
 
-#include "core.h"
+#include "global.h"
 
 BOOL
 NTAPI

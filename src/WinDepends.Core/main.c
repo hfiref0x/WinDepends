@@ -10,8 +10,7 @@
 *      Author: WinDepends dev team
 */
 
-#include "core.h"
-#include "pe32plus.h"
+#include "global.h"
 
 #define cmd_debug_log   L"cmd %s, param: %s\r\n"
 
@@ -541,6 +540,12 @@ int CALLBACK WinMain(
     server_ctx.app_socket = INVALID_SOCKET;
 
     utils_init();
+
+    // Run tests only after all ntdll API resolved.
+#ifdef _DEBUG
+    test_api_set();
+    test_mlist();
+#endif
 
     if (!select_server_port(&server_port)) {
         printf("Invalid server port. Expected an integer from 1 to 65535.\r\n");

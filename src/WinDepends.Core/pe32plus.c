@@ -10,8 +10,7 @@
 *      Author: WinDepends dev team
 */
 
-#include "core.h"
-#include "pe32plus.h"
+#include "global.h"
 #include "vsverinfo.h"
 
 DWORD PAGE_ALIGN(DWORD p)
@@ -33,7 +32,7 @@ DWORD ALIGN_UP(DWORD p, DWORD a)
     r = p % a;
     if (r == 0)
         return p;
-    
+
     if (p > MAXDWORD - (a - r))
         return MAXDWORD;
 
@@ -180,6 +179,7 @@ BOOL get_headers(
 )
 {
     BOOL        status = FALSE;
+    BOOL        ok = TRUE;
     ULONG       i;
     DWORD       dir_base = 0, dir_size = 0, dllchars_ex = 0, image_size = 0;
     DWORD       hdr_chars, hdr_subsystem;
@@ -212,7 +212,7 @@ BOOL get_headers(
 
         opt_file_hdr.opt_file_hdr32 = (IMAGE_OPTIONAL_HEADER32*)((PBYTE)context->nt_file_hdr + sizeof(IMAGE_FILE_HEADER));
 
-        mlist_add(&msg_lh, JSON_RESPONSE_BEGIN, JSON_RESPONSE_BEGIN_LEN);
+        ok &= mlist_add(&msg_lh, JSON_RESPONSE_BEGIN, JSON_RESPONSE_BEGIN_LEN);
 
         hdr_chars = context->nt_file_hdr->Characteristics;
 
@@ -237,7 +237,10 @@ BOOL get_headers(
         );
 
         if (SUCCEEDED(hr)) {
-            mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+            ok &= mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+        }
+        else {
+            ok = FALSE;
         }
 
         switch (opt_file_hdr.opt_file_hdr32->Magic)
@@ -314,7 +317,10 @@ BOOL get_headers(
             );
 
             if (SUCCEEDED(hr)) {
-                mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+                ok &= mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+            }
+            else {
+                ok = FALSE;
             }
             break;
 
@@ -388,11 +394,16 @@ BOOL get_headers(
             );
 
             if (SUCCEEDED(hr)) {
-                mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+                ok &= mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+            }
+            else {
+                ok = FALSE;
             }
             break;
 
         default:
+            mlist_traverse(&msg_lh, mlist_free, s, NULL);
+            sendstring_plaintext_no_track(s, WDEP_STATUS_415);
             __leave;
         }
 
@@ -400,7 +411,7 @@ BOOL get_headers(
         // Debug directories listing.
         // The end bracket should always be after that.
         //
-        mlist_add(&msg_lh, JSON_DEBUG_DIRECTORY_START, JSON_DEBUG_DIRECTORY_START_LEN);
+        ok &= mlist_add(&msg_lh, JSON_DEBUG_DIRECTORY_START, JSON_DEBUG_DIRECTORY_START_LEN);
 
         pdbg = (PIMAGE_DEBUG_DIRECTORY)(context->module + dir_base);
         if (valid_image_range((ULONG_PTR)pdbg, sizeof(IMAGE_DEBUG_DIRECTORY), (ULONG_PTR)context->module, image_size))
@@ -422,7 +433,7 @@ BOOL get_headers(
                 }
 
                 if (i > 0)
-                    mlist_add(&msg_lh, JSON_COMMA, JSON_COMMA_LEN);
+                    ok &= mlist_add(&msg_lh, JSON_COMMA, JSON_COMMA_LEN);
 
                 hr = StringCchPrintfEx(header_buffer, WDEP_TEXT_BUFFER_SIZE,
                     &endPtr, (size_t*)&remaining, 0,
@@ -445,7 +456,10 @@ BOOL get_headers(
                 );
 
                 if (SUCCEEDED(hr)) {
-                    mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+                    ok &= mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+                }
+                else {
+                    ok = FALSE;
                 }
             }
         }
@@ -454,7 +468,7 @@ BOOL get_headers(
         // Debug directories end. 
         // The end bracket here.
         //
-        mlist_add(&msg_lh, JSON_ARRAY_END, JSON_ARRAY_END_LEN);
+        ok &= mlist_add(&msg_lh, JSON_ARRAY_END, JSON_ARRAY_END_LEN);
 
         VS_FIXEDFILEINFO* vinfo;
         vinfo = PEImageEnumVersionFields((HMODULE)context->module, NULL, NULL, (LPVOID)&header_buffer);
@@ -474,7 +488,10 @@ BOOL get_headers(
             );
 
             if (SUCCEEDED(hr)) {
-                mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+                ok &= mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+            }
+            else {
+                ok = FALSE;
             }
         }
 
@@ -484,7 +501,10 @@ BOOL get_headers(
             dllchars_ex);
 
         if (SUCCEEDED(hr)) {
-            mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+            ok &= mlist_add(&msg_lh, header_buffer, endPtr - header_buffer);
+        }
+        else {
+            ok = FALSE;
         }
 
         // Query create process manifest, skip dlls and native images
@@ -495,17 +515,22 @@ BOOL get_headers(
             if (manifest)
             {
                 if (SUCCEEDED(StringCchLength(manifest, STRSAFE_MAX_CCH, (size_t*)&manifest_len))) {
-                    mlist_add(&msg_lh, L",\"manifest\":\"", WSTRING_LEN(L",\"manifest\":\""));
-                    mlist_add(&msg_lh, manifest, manifest_len);
-                    mlist_add(&msg_lh, L"\"", WSTRING_LEN(L"\""));
+                    ok &= mlist_add(&msg_lh, L",\"manifest\":\"", WSTRING_LEN(L",\"manifest\":\""));
+                    ok &= mlist_add(&msg_lh, manifest, manifest_len);
+                    ok &= mlist_add(&msg_lh, L"\"", WSTRING_LEN(L"\""));
                 }
                 heap_free(NULL, manifest);
             }
         }
 
-        mlist_add(&msg_lh, L"}\r\n", WSTRING_LEN(L"}\r\n"));
-        mlist_traverse(&msg_lh, mlist_send, s, context);
-        status = TRUE;
+        ok &= mlist_add(&msg_lh, L"}\r\n", WSTRING_LEN(L"}\r\n"));
+        if (ok) {
+            status = mlist_traverse(&msg_lh, mlist_send, s, context);
+        }
+        else {
+            mlist_traverse(&msg_lh, mlist_free, s, NULL);
+            sendstring_plaintext_no_track(s, WDEP_STATUS_500);
+        }
     }
     __except (ex_filter_dbg(context->filename, GetExceptionCode(), GetExceptionInformation()))
     {
@@ -535,12 +560,12 @@ BOOL get_exports(
     DWORD   max_funcs = 0, funcs_by_size = 0, max_names = 0, names_by_size = 0;
     HRESULT hr;
     PWORD   name_ordinals = NULL;
-    CHAR    *fname, *forwarder;
+    CHAR* fname, * forwarder;
     PWSTR   endPtr;
     SIZE_T  remaining, len;
-    WCHAR   *wname = NULL, *wforward = NULL, *ename = NULL, *eforward = NULL;
+    WCHAR* wname = NULL, * wforward = NULL, * ename = NULL, * eforward = NULL;
     SIZE_T  wname_cch = 1024, wforward_cch = 1024, ename_cch = 2048, eforward_cch = 2048;
-    
+
     PIMAGE_EXPORT_DIRECTORY ExportTable;
     LIST_ENTRY msg_lh;
     WCHAR text_buffer[WDEP_MSG_LENGTH_BIG];
@@ -585,6 +610,7 @@ BOOL get_exports(
             break;
 
         default:
+            sendstring_plaintext_no_track(s, WDEP_STATUS_415);
             goto cleanup;
         }
 
@@ -770,11 +796,8 @@ BOOL get_exports(
         }
 
         if (build_ok) {
-            if (!mlist_traverse(&msg_lh, mlist_send, s, context)) {
-                build_ok = FALSE;
-                goto cleanup;
-            }
-            status = TRUE;
+            // A send failure means the socket is unusable, so no error reply.
+            status = mlist_traverse(&msg_lh, mlist_send, s, context);
         }
     }
     __except (ex_filter_dbg(context->filename, GetExceptionCode(), GetExceptionInformation()))
@@ -785,6 +808,10 @@ BOOL get_exports(
     }
 
 cleanup:
+    if (!build_ok) {
+        sendstring_plaintext_no_track(s, WDEP_STATUS_500);
+    }
+
     if (!IsListEmpty(&msg_lh)) {
         mlist_traverse(&msg_lh, mlist_free, s, NULL);
     }
@@ -862,7 +889,7 @@ static BOOL thunk32_entry_valid(
     }
 }
 
-static void process_thunks64(
+static BOOL process_thunks64(
     PBYTE                   module,
     PIMAGE_THUNK_DATA64     thunk,
     PULONG64                bound_table,
@@ -876,6 +903,7 @@ static void process_thunks64(
     INT     maxCount, i, conv;
     DWORD   fhint = 0, ordinal = 0;
     HRESULT hr;
+    BOOL    ok = TRUE;
     ULONG64 fbound = 0;
     SIZE_T  remaining, nameEscLen;
     PWSTR   endPtr;
@@ -895,11 +923,11 @@ static void process_thunks64(
         ++maxCount;
     }
 
-    for (i = 0; i < maxCount; ++i, ++thunk)
+    for (i = 0; ok && i < maxCount; ++i, ++thunk)
     {
         if (has_bound_imports) {
             if (valid_image_range((ULONG_PTR)bound_table, sizeof(ULONG64),
-                (ULONG_PTR)module, (DWORD)image_size)) 
+                (ULONG_PTR)module, (DWORD)image_size))
             {
                 fbound = *bound_table;
             }
@@ -935,7 +963,7 @@ static void process_thunks64(
         }
 
         if (i > 0)
-            mlist_add(msg_lh, JSON_COMMA, JSON_COMMA_LEN);
+            ok &= mlist_add(msg_lh, JSON_COMMA, JSON_COMMA_LEN);
 
         nameWide[0] = 0;
         nameEsc[0] = 0;
@@ -956,12 +984,17 @@ static void process_thunks64(
             ordinal, fhint, nameEsc, fbound);
 
         if (SUCCEEDED(hr)) {
-            mlist_add(msg_lh, msg_text, endPtr - msg_text);
+            ok &= mlist_add(msg_lh, msg_text, endPtr - msg_text);
+        }
+        else {
+            ok = FALSE;
         }
     }
+
+    return ok;
 }
 
-static void process_thunks32(
+static BOOL process_thunks32(
     PBYTE                   module,
     PIMAGE_THUNK_DATA32     thunk,
     PULONG32                bound_table,
@@ -975,6 +1008,7 @@ static void process_thunks32(
     INT     i, maxCount, conv;
     DWORD   fhint = 0, ordinal = 0;
     HRESULT hr;
+    BOOL    ok = TRUE;
     SIZE_T  remaining, nameEscLen;
     ULONG64 fbound = 0;
     PWSTR   endPtr;
@@ -994,7 +1028,7 @@ static void process_thunks32(
         ++maxCount;
     }
 
-    for (i = 0; i < maxCount; ++i, ++thunk) {
+    for (i = 0; ok && i < maxCount; ++i, ++thunk) {
         if (has_bound_imports) {
             if (valid_image_range((ULONG_PTR)bound_table, sizeof(ULONG32),
                 (ULONG_PTR)module, (DWORD)image_size))
@@ -1034,7 +1068,7 @@ static void process_thunks32(
         }
 
         if (i > 0)
-            mlist_add(msg_lh, JSON_COMMA, JSON_COMMA_LEN);
+            ok &= mlist_add(msg_lh, JSON_COMMA, JSON_COMMA_LEN);
 
         nameWide[0] = 0;
         nameEsc[0] = 0;
@@ -1055,9 +1089,14 @@ static void process_thunks32(
             ordinal, fhint, nameEsc, fbound);
 
         if (SUCCEEDED(hr)) {
-            mlist_add(msg_lh, msg_text, endPtr - msg_text);
+            ok &= mlist_add(msg_lh, msg_text, endPtr - msg_text);
+        }
+        else {
+            ok = FALSE;
         }
     }
+
+    return ok;
 }
 
 static BOOL imports_sanity_check(
@@ -1145,7 +1184,8 @@ static BOOL append_import_lib_header(
     _Inout_ PLIST_ENTRY list_head,
     _In_ PCHAR ansiName,
     _Inout_ PDWORD pInvalidCounter,
-    _In_ BOOL addComma
+    _In_ BOOL addComma,
+    _Inout_ PBOOL pBuildOk
 )
 {
     HRESULT hr;
@@ -1155,6 +1195,7 @@ static BOOL append_import_lib_header(
     PWCHAR  escName;
     SIZE_T  wideLen;
     SIZE_T  escLen;
+    BOOL    ok = TRUE;
 
     hr = StringCchLengthA(ansiName, WDEP_MAX_FUNC_NAME_LEN, &nameLenA);
     if (FAILED(hr)) {
@@ -1165,7 +1206,7 @@ static BOOL append_import_lib_header(
     allocWide = nameLenA + 1;
     wideName = (PWCHAR)heap_calloc(NULL, allocWide * sizeof(WCHAR));
     if (wideName == NULL) {
-        (*pInvalidCounter)++;
+        *pBuildOk = FALSE;
         return FALSE;
     }
 
@@ -1180,7 +1221,7 @@ static BOOL append_import_lib_header(
     escName = (PWCHAR)heap_calloc(NULL, allocEsc * sizeof(WCHAR));
     if (escName == NULL) {
         heap_free(NULL, wideName);
-        (*pInvalidCounter)++;
+        *pBuildOk = FALSE;
         return FALSE;
     }
 
@@ -1192,15 +1233,19 @@ static BOOL append_import_lib_header(
     }
 
     if (addComma)
-        mlist_add(list_head, JSON_COMMA, JSON_COMMA_LEN);
+        ok &= mlist_add(list_head, JSON_COMMA, JSON_COMMA_LEN);
 
-    mlist_add(list_head, L"{\"name\":\"", WSTRING_LEN(L"{\"name\":\""));
-    mlist_add(list_head, escName, escLen);
-    mlist_add(list_head, L"\",\"functions\":[", WSTRING_LEN(L"\",\"functions\":["));
+    ok &= mlist_add(list_head, L"{\"name\":\"", WSTRING_LEN(L"{\"name\":\""));
+    ok &= mlist_add(list_head, escName, escLen);
+    ok &= mlist_add(list_head, L"\",\"functions\":[", WSTRING_LEN(L"\",\"functions\":["));
 
     heap_free(NULL, escName);
     heap_free(NULL, wideName);
-    return TRUE;
+
+    if (!ok)
+        *pBuildOk = FALSE;
+
+    return ok;
 }
 
 /*
@@ -1217,6 +1262,7 @@ BOOL get_imports(
 )
 {
     BOOL                        status = FALSE, has_bound_imports = FALSE;
+    BOOL                        ok = TRUE;
     DWORD                       si_dir_base = 0, di_dir_base = 0, dirsize = 0, c, import_exception = 0;
     DWORD                       invalid_std_entries = 0, invalid_dl_entries = 0;
     DWORD                       except_code_std = 0, except_code_delay = 0;
@@ -1243,7 +1289,7 @@ BOOL get_imports(
     __try
     {
         //*(PBYTE)NULL = 0;
-        
+
         if (!context->module)
         {
             sendstring_plaintext_no_track(s, WDEP_STATUS_404);
@@ -1274,6 +1320,7 @@ BOOL get_imports(
             break;
 
         default:
+            sendstring_plaintext_no_track(s, WDEP_STATUS_415);
             __leave;
         }
 
@@ -1310,8 +1357,11 @@ BOOL get_imports(
                     if (!append_import_lib_header(&std_lib_lh,
                         (char*)context->module + SImportTable->Name,
                         &invalid_std_entries,
-                        (processed_libs > 0)))
+                        (processed_libs > 0),
+                        &ok))
                     {
+                        if (!ok)
+                            break;
                         continue;
                     }
 
@@ -1327,13 +1377,13 @@ BOOL get_imports(
                     has_bound_imports = (bound_table.uptr != NULL);
 
                     if (context->image_64bit)
-                        process_thunks64(context->module, thunk_data.thunk_data64,
+                        ok &= process_thunks64(context->module, thunk_data.thunk_data64,
                             bound_table.bound_table64, &std_lib_lh, TRUE, ImageBase, ImageSize, has_bound_imports);
                     else
-                        process_thunks32(context->module, thunk_data.thunk_data32,
+                        ok &= process_thunks32(context->module, thunk_data.thunk_data32,
                             bound_table.bound_table32, &std_lib_lh, TRUE, ImageBase, ImageSize, has_bound_imports);
 
-                    mlist_add(&std_lib_lh, L"]}", WSTRING_LEN(L"]}"));
+                    ok &= mlist_add(&std_lib_lh, L"]}", WSTRING_LEN(L"]}"));
 #ifdef _DEBUG
                     mlist_debug_dump(&std_lib_lh);
 #endif
@@ -1391,8 +1441,11 @@ BOOL get_imports(
                     if (!append_import_lib_header(&delay_lib_lh,
                         (char*)IModuleName,
                         &invalid_dl_entries,
-                        (processed_libs > 0)))
+                        (processed_libs > 0),
+                        &ok))
                     {
+                        if (!ok)
+                            break;
                         continue;
                     }
 
@@ -1411,13 +1464,13 @@ BOOL get_imports(
                     has_bound_imports = (bound_table.uptr != NULL);
 
                     if (context->image_64bit)
-                        process_thunks64(context->module, thunk_data.thunk_data64,
+                        ok &= process_thunks64(context->module, thunk_data.thunk_data64,
                             bound_table.bound_table64, &delay_lib_lh, DImportTable->Attributes.RvaBased, ImageBase, ImageSize, has_bound_imports);
                     else
-                        process_thunks32(context->module, thunk_data.thunk_data32,
+                        ok &= process_thunks32(context->module, thunk_data.thunk_data32,
                             bound_table.bound_table32, &delay_lib_lh, DImportTable->Attributes.RvaBased, ImageBase, ImageSize, has_bound_imports);
 
-                    mlist_add(&delay_lib_lh, L"]}", WSTRING_LEN(L"]}"));
+                    ok &= mlist_add(&delay_lib_lh, L"]}", WSTRING_LEN(L"]}"));
                     ++processed_libs;
                 }
             }
@@ -1434,41 +1487,45 @@ BOOL get_imports(
         //
         // Build combined output.
         //
-        mlist_add(&msg_lh, WDEP_STATUS_OK L"{\"exception\":", WSTRING_LEN(WDEP_STATUS_OK L"{\"exception\":"));
+        ok &= mlist_add(&msg_lh, WDEP_STATUS_OK L"{\"exception\":", WSTRING_LEN(WDEP_STATUS_OK L"{\"exception\":"));
         StringCchPrintf(msg_text, ARRAYSIZE(msg_text), L"%lu", import_exception);
-        mlist_add(&msg_lh, msg_text, wcslen(msg_text));
+        ok &= mlist_add(&msg_lh, msg_text, wcslen(msg_text));
 
-        mlist_add(&msg_lh, L",\"ex_std\":", WSTRING_LEN(L",\"ex_std\":"));
+        ok &= mlist_add(&msg_lh, L",\"ex_std\":", WSTRING_LEN(L",\"ex_std\":"));
         StringCchPrintf(msg_text, ARRAYSIZE(msg_text), L"%lu", except_code_std);
-        mlist_add(&msg_lh, msg_text, wcslen(msg_text));
+        ok &= mlist_add(&msg_lh, msg_text, wcslen(msg_text));
 
-        mlist_add(&msg_lh, L",\"ex_delay\":", WSTRING_LEN(L",\"ex_delay\":"));
+        ok &= mlist_add(&msg_lh, L",\"ex_delay\":", WSTRING_LEN(L",\"ex_delay\":"));
         StringCchPrintf(msg_text, ARRAYSIZE(msg_text), L"%lu", except_code_delay);
-        mlist_add(&msg_lh, msg_text, wcslen(msg_text));
+        ok &= mlist_add(&msg_lh, msg_text, wcslen(msg_text));
 
-        mlist_add(&msg_lh, L",\"inv_std\":", WSTRING_LEN(L",\"inv_std\":"));
+        ok &= mlist_add(&msg_lh, L",\"inv_std\":", WSTRING_LEN(L",\"inv_std\":"));
         StringCchPrintf(msg_text, ARRAYSIZE(msg_text), L"%lu", invalid_std_entries);
-        mlist_add(&msg_lh, msg_text, wcslen(msg_text));
+        ok &= mlist_add(&msg_lh, msg_text, wcslen(msg_text));
 
-        mlist_add(&msg_lh, L",\"inv_delay\":", WSTRING_LEN(L",\"inv_delay\":"));
+        ok &= mlist_add(&msg_lh, L",\"inv_delay\":", WSTRING_LEN(L",\"inv_delay\":"));
         StringCchPrintf(msg_text, ARRAYSIZE(msg_text), L"%lu", invalid_dl_entries);
-        mlist_add(&msg_lh, msg_text, wcslen(msg_text));
+        ok &= mlist_add(&msg_lh, msg_text, wcslen(msg_text));
 
-        mlist_add(&msg_lh, L",\"libraries\":[", WSTRING_LEN(L",\"libraries\":["));
+        ok &= mlist_add(&msg_lh, L",\"libraries\":[", WSTRING_LEN(L",\"libraries\":["));
         if (!IsListEmpty(&std_lib_lh))
             mlist_append_to_main(&std_lib_lh, &msg_lh);
-        mlist_add(&msg_lh, L"],\"libraries_delay\":[", WSTRING_LEN(L"],\"libraries_delay\":["));
+        ok &= mlist_add(&msg_lh, L"],\"libraries_delay\":[", WSTRING_LEN(L"],\"libraries_delay\":["));
         if (!IsListEmpty(&delay_lib_lh))
             mlist_append_to_main(&delay_lib_lh, &msg_lh);
-        mlist_add(&msg_lh, L"]}\r\n", WSTRING_LEN(L"]}\r\n"));
+        ok &= mlist_add(&msg_lh, L"]}\r\n", WSTRING_LEN(L"]}\r\n"));
 
 #ifdef _DEBUG
         mlist_debug_dump(&msg_lh);
 #endif
 
-        mlist_traverse(&msg_lh, mlist_send, s, context);
-
-        status = TRUE;
+        if (ok) {
+            status = mlist_traverse(&msg_lh, mlist_send, s, context);
+        }
+        else {
+            mlist_traverse(&msg_lh, mlist_free, s, NULL);
+            sendstring_plaintext_no_track(s, WDEP_STATUS_500);
+        }
     }
     __except (ex_filter_dbg(context->filename, GetExceptionCode(), GetExceptionInformation()))
     {
@@ -1787,7 +1844,7 @@ LPBYTE pe32open(
         {
             psize = ALIGN_UP(
                 max((ULONG)dos_hdr.e_lfanew, opt_file_hdr.opt_file_hdr64->SizeOfHeaders),
-                    opt_file_hdr.opt_file_hdr64->FileAlignment);
+                opt_file_hdr.opt_file_hdr64->FileAlignment);
         }
 
         if (psize > vsize) {

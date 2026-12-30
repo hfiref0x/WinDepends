@@ -228,4 +228,10 @@ FORCEINLINE BOOL is_ascii_alpha_w(_In_ wchar_t x) {
         ((x >= L'a') && (x <= L'z')));
 }
 
+// Debug indicators.
+extern int g_failures;
+extern int g_live;
+extern int g_allocs;
+extern int g_failAt;
+
 #endif /* _UTIL_H_ */

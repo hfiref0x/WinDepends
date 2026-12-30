@@ -1,9 +1,9 @@
 /*
-*  File: core.h
+*  File: global.h
 *
 *  Created on: Jul 17, 2024
 *
-*  Modified on: Dec 01, 2026
+*  Modified on: Dec 30, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -12,8 +12,8 @@
 
 #pragma once
 
-#ifndef _CORE_H_
-#define _CORE_H_
+#ifndef _GLOBAL_H_
+#define _GLOBAL_H_
 
 #define WIN32_LEAN_AND_MEAN
 
@@ -38,8 +38,8 @@
 #include "apisetx.h"
 
 #define WINDEPENDS_SERVER_MAJOR_VERSION     1
-#define WINDEPENDS_SERVER_MINOR_VERSION     0
-#define WINDEPENDS_SERVER_REVISION          1
+#define WINDEPENDS_SERVER_MINOR_VERSION     1
+#define WINDEPENDS_SERVER_REVISION          0
 #define WINDEPENDS_SERVER_BUILD             2612
 
 #define SERVER_ERROR_SUCCESS        0
@@ -65,6 +65,13 @@
 #define APP_MAXUSERS        1
 #define APP_KEEPALIVE       1
 #define MIN_WCHAR_CMD_BYTES 4
+
+//
+// Resolve MinGW complains.
+//
+#ifndef IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS
+#define IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS  20
+#endif
 
 typedef struct {
     unsigned char* module;
@@ -111,4 +118,6 @@ typedef struct {
 #define DEBUG_PRINT_SIMPLE(message)
 #endif
 
-#endif /* _CORE_H_ */
+#include "tests/tests.h"
+
+#endif /* _GLOBAL_H_ */

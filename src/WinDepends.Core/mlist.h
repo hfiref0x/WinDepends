@@ -3,7 +3,7 @@
 *
 *  Created on: Nov 08, 2024
 *
-*  Modified on: Jun 10, 2025
+*  Modified on: Dec 30, 2026
 *
 *      Project: WinDepends.Core
 *
@@ -16,6 +16,8 @@
 #define _MLIST_H_
 
 #define MLIST_DEFAULT_BUFFER_SIZE 256
+// Capacity, in characters, of a heap chunk that mlist_add packs text into.
+#define MLIST_CHUNK_SIZE 4096
 
 typedef struct {
     LIST_ENTRY ListEntry;
@@ -57,4 +59,4 @@ VOID mlist_debug_dump(
 );
 #endif
 
-#endif _MLIST_H_
+#endif /* _MLIST_H_ */

@@ -3,74 +3,151 @@
 *
 *  Created on: Nov 08, 2024
 *
-*  Modified on: Nov 05, 2026
+*  Modified on: Dec 30, 2026
 *
 *      Project: WinDepends.Core
 *
 *      Author: WinDepends dev team
 */
 
-#include "core.h"
+#include "global.h"
 
+// Maximum number of chunks passed to a single WSASend call.
+#define MLIST_SEND_BATCH 64
+
+/*
+* mlist_add
+*
+* Appends text to the list. Text is packed into the tail node while it fits,
+* otherwise a new node is allocated. On failure the list is left unchanged.
+*/
 BOOL mlist_add(
     _In_ PLIST_ENTRY head,
     _In_ const wchar_t* text,
     _In_ size_t textLength
 )
 {
-    BOOL bSuccess = FALSE;
-    HANDLE processHeap = GetProcessHeap();
-    message_node* newNode = NULL;
+    message_node* node;
     size_t messageLength = textLength;
-    HRESULT hr;
+    size_t capacity;
 
-    do {
+    if (head == NULL || text == NULL)
+        return FALSE;
 
-        newNode = (message_node*)heap_calloc(processHeap, sizeof(message_node));
-        if (newNode == NULL) {
-            break;
-        }
+    if (messageLength == 0) {
+        if (FAILED(StringCchLength(text, STRSAFE_MAX_CCH, &messageLength)))
+            return FALSE;
+    }
 
-        if (messageLength == 0) {
-            hr = StringCchLength(text, STRSAFE_MAX_CCH, &messageLength);
-            if (FAILED(hr)) {
-                break;
-            }
-        }
+    if (messageLength >= STRSAFE_MAX_CCH)
+        return FALSE;
 
-        if (messageLength < MLIST_DEFAULT_BUFFER_SIZE) {
-            newNode->message = newNode->staticBuffer;
-            newNode->bufferSize = MLIST_DEFAULT_BUFFER_SIZE;
-            newNode->isStaticBuffer = TRUE;
-        }
-        else {
-            newNode->message = (wchar_t*)heap_calloc(processHeap, (messageLength + 1) * sizeof(wchar_t));
-            if (newNode->message == NULL) {
-                break;
-            }
-            newNode->bufferSize = messageLength + 1;
-        }
-
-        memcpy(newNode->message, text, messageLength * sizeof(wchar_t));
-        newNode->messageLength = messageLength;
-        InsertTailList(head, &newNode->ListEntry);
-
-        bSuccess = TRUE;
-
-    } while (FALSE);
-
-    if (!bSuccess) {
-        if (newNode) {
-            if (!newNode->isStaticBuffer && newNode->message != NULL) {
-                heap_free(processHeap, newNode->message);
-            }
-            heap_free(processHeap, newNode);
+    // Fast path: append to the tail node (keeping room for the terminator).
+    if (!IsListEmpty(head)) {
+        node = CONTAINING_RECORD(head->Blink, message_node, ListEntry);
+        if (messageLength < node->bufferSize - node->messageLength) {
+            memcpy(node->message + node->messageLength, text, messageLength * sizeof(WCHAR));
+            node->messageLength += messageLength;
+            node->message[node->messageLength] = 0;
+            return TRUE;
         }
     }
 
-    return bSuccess;
+    node = (message_node*)heap_calloc(NULL, sizeof(message_node));
+    if (node == NULL)
+        return FALSE;
+
+    // A short first message stays in the node, so small replies need one allocation.
+    if (IsListEmpty(head) && messageLength < MLIST_DEFAULT_BUFFER_SIZE) {
+        node->message = node->staticBuffer;
+        node->bufferSize = MLIST_DEFAULT_BUFFER_SIZE;
+        node->isStaticBuffer = TRUE;
+    }
+    else {
+        capacity = messageLength + 1;
+        if (capacity < MLIST_CHUNK_SIZE)
+            capacity = MLIST_CHUNK_SIZE;
+
+        node->message = (wchar_t*)heap_calloc(NULL, capacity * sizeof(WCHAR));
+        if (node->message == NULL) {
+            heap_free(NULL, node);
+            return FALSE;
+        }
+        node->bufferSize = capacity;
+    }
+
+    memcpy(node->message, text, messageLength * sizeof(WCHAR));
+    node->messageLength = messageLength;
+    InsertTailList(head, &node->ListEntry);
+
+    return TRUE;
 }
 
+// Unlinks and frees nodes from the front of the list until 'stop' is reached.
+static void mlist_release_until(
+    _Inout_ PLIST_ENTRY head,
+    _In_ PLIST_ENTRY stop
+)
+{
+    PLIST_ENTRY entry;
+    message_node* node;
+
+    while (head->Flink != stop) {
+        entry = head->Flink;
+        head->Flink = entry->Flink;
+        entry->Flink->Blink = head;
+
+        node = CONTAINING_RECORD(entry, message_node, ListEntry);
+        if (!node->isStaticBuffer && node->message)
+            heap_free(NULL, node->message);
+        heap_free(NULL, node);
+    }
+}
+
+// Sends every buffer completely, resuming after partial sends.
+static BOOL mlist_send_buffers(
+    _In_ SOCKET s,
+    _Inout_updates_(count) WSABUF* buffers,
+    _In_ DWORD count,
+    _Inout_ DWORD64* bytesSent
+)
+{
+    DWORD first = 0, sent;
+
+    while (first < count) {
+
+        sent = 0;
+        if (WSASend(s, &buffers[first], count - first, &sent, 0, NULL, NULL) == SOCKET_ERROR) {
+            if (WSAGetLastError() == WSAEINTR)
+                continue;
+            return FALSE;
+        }
+
+        if (sent == 0)
+            return FALSE;
+
+        *bytesSent += sent;
+
+        while (first < count && sent >= buffers[first].len) {
+            sent -= buffers[first].len;
+            ++first;
+        }
+
+        if (first < count) {
+            buffers[first].buf += sent;
+            buffers[first].len -= sent;
+        }
+    }
+
+    return TRUE;
+}
+
+/*
+* mlist_traverse
+*
+* Sends and/or disposes the list. The list is always empty on return
+* for both known actions. Sending performs no memory allocation.
+*/
 BOOL mlist_traverse(
     _In_ PLIST_ENTRY head,
     _In_ mlist_action action,
@@ -78,125 +155,67 @@ BOOL mlist_traverse(
     _In_opt_ pmodule_ctx context
 )
 {
-    BOOL bAnyError = FALSE;
-    BOOL sendSucceeded = TRUE;
-    PLIST_ENTRY entry, nextEntry;
-    message_node* node = NULL;
-    PWCHAR pchBuffer = NULL; //cumulative buffer
-    SIZE_T cchTotalSize = 0, position = 0, msgLen;
+    WSABUF buffers[MLIST_SEND_BATCH];
+    PLIST_ENTRY entry;
+    message_node* node;
+    DWORD count;
+    DWORD64 bytesSent = 0;
+    LONG64 ticks = 0;
+    LARGE_INTEGER startCount, endCount;
+    BOOL enableStats, result = TRUE;
 
-    // Early exit for single-node send
-    if (action == mlist_send &&
-        !IsListEmpty(head) &&
-        head->Flink->Flink == head)
-    {
-        entry = head->Flink;
-        node = CONTAINING_RECORD(entry, message_node, ListEntry);
-        if (node->message)
-            sendSucceeded = sendstring_plaintext(s, node->message, context) != SOCKET_ERROR;
-
-        if (!node->isStaticBuffer && node->message)
-            heap_free(NULL, node->message);
-
-        heap_free(NULL, node);
-        InitializeListHead(head);
-        return sendSucceeded;
-    }
-
-    if (action == mlist_send) {
-        // Pass 1: Calculate total size
-        entry = head->Flink;
-        while (entry != head) {
-            node = CONTAINING_RECORD(entry, message_node, ListEntry);
-            if (node->messageLength > SIZE_MAX - cchTotalSize)
-            {
-                bAnyError = TRUE;
-                break;
-            }
-
-            cchTotalSize += node->messageLength;
-            entry = entry->Flink;
-        }
-
-        // Check overflow
-        if (!bAnyError &&
-            cchTotalSize > (SIZE_MAX / sizeof(WCHAR)) - 1)
-        {
-            bAnyError = TRUE;
-        }
-
-        // Allocate buffer if no errors
-        if (!bAnyError) {
-            pchBuffer = (PWCHAR)heap_calloc(NULL, (cchTotalSize + 1) * sizeof(WCHAR));
-            if (!pchBuffer) 
-                bAnyError = TRUE;
-        }
-
-        // Pass 2: Process nodes with safe traversal
-        entry = head->Flink;
-        while (entry != head) {
-            nextEntry = entry->Flink;
-            node = CONTAINING_RECORD(entry, message_node, ListEntry);
-
-            if (!bAnyError) {
-
-                if (!node->message && node->messageLength) {
-                    bAnyError = TRUE;
-                } else {
-                    // Copy data if buffer available and within bounds
-                    msgLen = node->messageLength;
-                    if (position <= cchTotalSize &&
-                        msgLen <= cchTotalSize - position)
-                    {
-                        if (msgLen)
-                            memcpy(pchBuffer + position, node->message, msgLen * sizeof(WCHAR));
-
-                        position += msgLen;
-                    } else {
-                        bAnyError = TRUE;
-                    }
-                }
-            }
-
-            if (!node->isStaticBuffer && node->message) 
-                heap_free(NULL, node->message);
-            
-            heap_free(NULL, node);
-            entry = nextEntry;
-        }
-
-        if (!bAnyError && pchBuffer) {
-            if (position != cchTotalSize ||
-                sendstring_plaintext(s, pchBuffer, context) == SOCKET_ERROR)
-            {
-                bAnyError = TRUE;
-            }
-        }
-
-        // Cleanup
-        if (pchBuffer) heap_free(NULL, pchBuffer);
-        InitializeListHead(head);
-        return !bAnyError;
-    }
-    else if (action == mlist_free) {
-        entry = head->Flink;
-        while (entry != head) {
-            nextEntry = entry->Flink;
-            node = CONTAINING_RECORD(entry, message_node, ListEntry);
-
-            if (!node->isStaticBuffer && node->message) 
-                heap_free(NULL, node->message);
-            
-            heap_free(NULL, node);
-            entry = nextEntry;
-        }
-
-        InitializeListHead(head);
+    if (action == mlist_free) {
+        mlist_release_until(head, head);
         return TRUE;
     }
 
-    //unknown command, just leave
-    return FALSE;
+    if (action != mlist_send)
+        return FALSE;
+
+    enableStats = ((context != NULL) && context->enable_call_stats);
+    startCount.QuadPart = 0;
+
+    while (result && !IsListEmpty(head)) {
+
+        count = 0;
+        for (entry = head->Flink;
+            entry != head && count < MLIST_SEND_BATCH;
+            entry = entry->Flink)
+        {
+            node = CONTAINING_RECORD(entry, message_node, ListEntry);
+            if (node->messageLength == 0)
+                continue;
+
+            // mlist_add limits length to STRSAFE_MAX_CCH, so this fits in ULONG.
+            buffers[count].buf = (CHAR*)node->message;
+            buffers[count].len = (ULONG)(node->messageLength * sizeof(WCHAR));
+            ++count;
+        }
+
+        if (enableStats)
+            QueryPerformanceCounter(&startCount);
+
+        result = mlist_send_buffers(s, buffers, count, &bytesSent);
+
+        if (enableStats) {
+            QueryPerformanceCounter(&endCount);
+            ticks += endCount.QuadPart - startCount.QuadPart;
+        }
+
+        mlist_release_until(head, entry);
+    }
+
+    // Drop whatever is left after a send failure.
+    mlist_release_until(head, head);
+
+    // One reply counts as one send call, however many chunks it has.
+    if (enableStats) {
+        context->total_bytes_sent += bytesSent;
+        context->total_send_calls += 1;
+        context->total_time_spent += ticks * 1000000 / gsup.PerformanceFrequency.QuadPart;
+    }
+
+    return result;
 }
 
 void mlist_append_to_main(
